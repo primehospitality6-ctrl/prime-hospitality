@@ -11,7 +11,7 @@ export const brand = {
   logoDark: '/brand/logo-dark.png',
   logoMark: '/brand/logo-prime-mark.png',
   logoFull: '/brand/Hospitality.png',
-  domain: import.meta.env.VITE_SITE_URL || 'https://primehospitality.com',
+  domain: import.meta.env.VITE_SITE_URL || 'https://www.stayatprime.com',
   colors: {
     white: '#FFFFFF',
     ink: '#231F20',

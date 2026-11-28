@@ -10,7 +10,7 @@ import Img from '../components/ui/Img';
 import PageHeader from '../components/ui/PageHeader';
 import api from '../api/client';
 import { GUEST_AVAILABILITY_MONTHS } from '../constants/availability';
-import { listingWhatsAppMessage, whatsappHref } from '../theme/brand';
+import { brand, listingWhatsAppMessage, whatsappHref } from '../theme/brand';
 import { useCurrency } from '../context/CurrencyContext';
 import { useLocale } from '../context/LocaleContext';
 import { offerHref, useSite } from '../context/SiteContext';
@@ -166,9 +166,10 @@ export default function ListingDetailPage() {
     if (!listing) return;
     applySeo(
       {
-        title: [listing.title, listing.compound].filter(Boolean).join(' — '),
-        description: String(listing.description || '').replace(/\s+/g, ' ').slice(0, 160),
+        title: [listing.title, listing.compound || brand.name].filter(Boolean).join(' | '),
+        description: listing.description,
         image: listing.images?.[0],
+        full: true,
       },
       site.seo
     );
