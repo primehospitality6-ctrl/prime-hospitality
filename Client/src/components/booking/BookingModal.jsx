@@ -62,9 +62,11 @@ export default function BookingModal({
     if (open) refresh(true);
   }, [open, refresh]);
   const brands = useBrands();
+  // The stricter of the brand's minimum (admin) and the unit's own minimum stay from Kwentra.
   const brandMinNights = Math.max(
     1,
-    Number(findBrand(brands, listing?.brand)?.minNights) || Number(listing?.minNights) || 1
+    Number(findBrand(brands, listing?.brand)?.minNights) || 1,
+    Number(listing?.minNights) || 1
   );
   const scrollRef = useRef(null);
   const dialogRef = useRef(null);

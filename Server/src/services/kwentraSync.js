@@ -922,6 +922,142 @@ async function refreshAvailabilitySnapshots(report, fail, onlyTenant = null) {
  * Calendar for a unit: Kwentra availability + nightly prices when the unit is linked to a room type,
  * the mock calendar otherwise.
  */
+/* ——— Kwentra rate restrictions (minimum stay, close-outs, closed arrival/departure) ——— */
+
+// Restrictions meant for OTAs / channel managers do not apply to reservations the website makes.
+const restrictionApplies = (r) => !/channel|ota|booking\.com|expedia|airbnb/.test(r.applyOn || 'all');
+const coversDate = (r, date) => r.from <= date && date <= r.to;
+const forRoomType = (r, roomTypeId) => r.roomTypeId == null || r.roomTypeId === String(roomTypeId);
+
+/** Website rates (from the rate grid) that price this room type, with their plan (BB / RO). */
+async function websiteRatesFor(tenantId, roomTypeId) {
+  const today = new Date().toISOString().slice(0, 10);
+  const definitions = await kwentra.rateDefinitions(tenantId);
+  return definitions
+    .filter((d) => (d.rows || []).some((row) => row.end >= today && (row.allTypes || row.roomTypeIds.includes(String(roomTypeId))) && (row.adults || []).some((a) => a > 0)))
+    .map((d) => ({ rateId: String(d.rateId), plan: d.plan || pms.planCodeForKwentraRate(d.rateCode), code: d.rateCode }));
+}
+
+/** What one rate's restrictions say about a stay → { ok, closed, minNights, maxNights, reason } */
+function rateVerdict(restrictions, rateId, roomTypeId, arrival, departure) {
+  const nights = nightsOfStay(arrival, departure);
+  const n = nights.length;
+  const rows = (kind) => (restrictions[kind] || []).filter((r) => r.rateId === rateId && forRoomType(r, roomTypeId) && restrictionApplies(r));
+  const closedNight = nights.find((d) => rows('close_out').some((r) => coversDate(r, d)));
+  if (closedNight) return { ok: false, closed: true, reason: `closed for sale on ${closedNight}` };
+  if (rows('close_to_arrival').some((r) => coversDate(r, arrival))) return { ok: false, closed: true, reason: `no arrivals on ${arrival}` };
+  if (rows('close_to_departure').some((r) => coversDate(r, departure))) return { ok: false, closed: true, reason: `no departures on ${departure}` };
+  let minNights = 1;
+  let maxNights = null;
+  for (const r of rows('lenght_of_stay').filter((x) => coversDate(x, arrival))) {
+    if (r.blocked) return { ok: false, closed: true, reason: `closed for arrivals on ${arrival}` };
+    if (r.min) minNights = Math.max(minNights, r.min);
+    if (r.max) maxNights = maxNights ? Math.min(maxNights, r.max) : r.max;
+  }
+  for (const r of rows('stay_through').filter((x) => nights.some((d) => coversDate(x, d)))) {
+    if (r.min) minNights = Math.max(minNights, r.min);
+    if (r.max) maxNights = maxNights ? Math.min(maxNights, r.max) : r.max;
+  }
+  if (n < minNights) return { ok: false, minNights, maxNights, reason: `minimum stay is ${minNights} nights` };
+  if (maxNights && n > maxNights) return { ok: false, minNights, maxNights, reason: `maximum stay is ${maxNights} nights` };
+  return { ok: true, minNights, maxNights };
+}
+
+/**
+ * Can the website book this stay on this plan? A stay is fine when at least one of the plan's website
+ * rates allows it (that rate is the one the reservation uses). → { ok, minNights, closed, reason }
+ */
+async function checkStayRestrictions({ tenantId, roomTypeId, planCode, arrival, departure }) {
+  if (!kwentra.isConfigured() || !roomTypeId || !arrival || !departure) return { ok: true };
+  let restrictions;
+  let rates;
+  try {
+    [restrictions, rates] = await Promise.all([kwentra.rateRestrictions(tenantId), websiteRatesFor(tenantId, roomTypeId)]);
+  } catch (err) {
+    console.warn('[kwentra] restrictions unavailable:', err.message);
+    return { ok: true, unknown: true }; // reserve-before-pay still stops a stay Kwentra refuses
+  }
+  const planRates = rates.filter((r) => !planCode || r.plan === planCode);
+  const candidates = planRates.length ? planRates : rates;
+  if (!candidates.length) return { ok: true };
+  const verdicts = candidates.map((r) => rateVerdict(restrictions, r.rateId, roomTypeId, arrival, departure));
+  if (verdicts.some((v) => v.ok)) return { ok: true, minNights: Math.min(...verdicts.filter((v) => v.ok).map((v) => v.minNights || 1)) };
+  const byMin = verdicts.filter((v) => v.minNights && !v.closed).sort((a, b) => a.minNights - b.minNights)[0];
+  return byMin ? { ok: false, minNights: byMin.minNights, reason: byMin.reason } : { ok: false, closed: true, reason: verdicts[0].reason };
+}
+
+/* Each unit's minimum stay from Kwentra (the least strict of its plans over the next six months). */
+const unitMinNights = new Map(); // unit id → nights
+const unitClosedRates = new Map(); // unit id → [rate codes closed for sale right now]
+
+async function minNightsForUnit(listing, compounds) {
+  const roomTypeId = String(listing?.kwentraRoomTypeId || '');
+  if (!roomTypeId || roomIdOf(listing)) return 1;
+  const tenantId = await tenantForUnit(listing, compounds);
+  const [restrictions, rates] = await Promise.all([kwentra.rateRestrictions(tenantId), websiteRatesFor(tenantId, roomTypeId)]);
+  if (!rates.length) return 1;
+  const today = new Date().toISOString().slice(0, 10);
+  const until = addDays(today, 180);
+  const planMins = new Map();
+  for (const rate of rates) {
+    let min = 1;
+    for (const kind of ['stay_through', 'lenght_of_stay']) {
+      for (const r of restrictions[kind] || []) {
+        if (r.rateId !== rate.rateId || !forRoomType(r, roomTypeId) || !restrictionApplies(r) || !r.min) continue;
+        if (r.to < today || r.from > until) continue;
+        min = Math.max(min, r.min);
+      }
+    }
+    const plan = rate.plan || 'RO';
+    planMins.set(plan, planMins.has(plan) ? Math.min(planMins.get(plan), min) : min);
+  }
+  const closed = rates.filter((rate) => (restrictions.close_out || []).some((r) => r.rateId === rate.rateId && forRoomType(r, roomTypeId) && restrictionApplies(r) && coversDate(r, today) && r.to >= addDays(today, 365)));
+  unitClosedRates.set(listing.id, closed.map((r) => r.code));
+  return Math.max(1, Math.min(...planMins.values()));
+}
+
+/** Recompute every live unit's minimum stay (catalogue sync and boot). */
+async function refreshUnitRestrictions() {
+  if (!kwentra.isConfigured()) return { units: 0 };
+  const [units, compounds] = await Promise.all([listCmsUnits(), listCmsCompounds()]);
+  let count = 0;
+  for (const unit of units.filter((u) => u.published !== false && u.kwentraRoomTypeId && !roomIdOf(u))) {
+    try {
+      unitMinNights.set(unit.id, await minNightsForUnit(unit, compounds));
+      count += 1;
+    } catch (err) {
+      console.warn(`[kwentra] restrictions for ${unit.slug}:`, err.message);
+    }
+  }
+  return { units: count };
+}
+
+/** The unit's Kwentra minimum stay, from memory (1 until known). */
+function kwentraMinNights(unitOrId) {
+  const id = typeof unitOrId === 'object' ? unitOrId?.id : unitOrId;
+  return unitMinNights.get(id) || 1;
+}
+
+/** Website rates closed for sale for a year or more on this unit (for the admin / Kwentra to-do list). */
+function closedWebsiteRates(unitOrId) {
+  const id = typeof unitOrId === 'object' ? unitOrId?.id : unitOrId;
+  return unitClosedRates.get(id) || [];
+}
+
+/** Nights in [from, to) on which every website rate of the room type is closed out. */
+async function closedNightsFor(listing, from, to, tenantId) {
+  const roomTypeId = String(listing?.kwentraRoomTypeId || '');
+  if (!roomTypeId || !from || !to || from >= to) return [];
+  const [restrictions, rates] = await Promise.all([kwentra.rateRestrictions(tenantId), websiteRatesFor(tenantId, roomTypeId)]);
+  if (!rates.length) return [];
+  const out = [];
+  for (const night of nightsOfStay(from, to)) {
+    const allClosed = rates.every((rate) => (restrictions.close_out || []).some((r) => r.rateId === rate.rateId && forRoomType(r, roomTypeId) && restrictionApplies(r) && coversDate(r, night)));
+    if (allClosed) out.push(night);
+  }
+  return out;
+}
+
 async function pullAvailability(listingOrSlug, { from, to, adults = 2, children = 0 } = {}) {
   const listing = typeof listingOrSlug === 'object' && listingOrSlug ? listingOrSlug : await findUnit(listingOrSlug);
   if (!listing) {
@@ -970,12 +1106,16 @@ async function pullAvailability(listingOrSlug, { from, to, adults = 2, children 
         cursor = departure;
       }
     }
+    // Nights Kwentra closes for sale on every website rate cannot be booked here either.
+    const closed = await closedNightsFor(listing, window.from, window.to, tenantId).catch(() => []);
+    const blocked = closed.length ? [...new Set([...(avail.blocked || []).map((b) => (typeof b === 'string' ? b : b.date)), ...closed])].sort() : avail.blocked;
     return {
       source: 'kwentra',
       slug: listing.slug,
       roomTypeId,
       tenantId,
-      blocked: avail.blocked,
+      minNights: kwentraMinNights(listing),
+      blocked,
       checkoutDates: avail.checkoutDates,
       prices,
       occupancy,
@@ -2970,6 +3110,11 @@ async function scheduledSync() {
     } catch (err) {
       fail('properties', err);
     }
+    try {
+      report.restrictions = await refreshUnitRestrictions();
+    } catch (err) {
+      fail('restrictions', err);
+    }
   } catch (err) {
     fail('interval', err);
   }
@@ -3125,6 +3270,11 @@ module.exports = {
   paymobIntegrationForUnit,
   paymobIntegrationSummary,
   pushPaidBooking,
+  checkStayRestrictions,
+  refreshUnitRestrictions,
+  kwentraMinNights,
+  closedWebsiteRates,
+  closedNightsFor,
   reserveForCheckout,
   releaseCheckoutReservation,
   recordPaymentResult,
@@ -3138,7 +3288,12 @@ module.exports = {
   syncStatus,
   // Sync work runs in Kwentra's background lane, behind guest bookings and live prices.
   syncFromKwentra: (...args) => kwentra.runInBackground(() => syncFromKwentra(...args)),
-  warmAvailability: (...args) => kwentra.runInBackground(() => warmAvailability(...args)),
+  warmAvailability: (...args) =>
+    kwentra.runInBackground(async () => {
+      const report = await warmAvailability(...args);
+      await refreshUnitRestrictions().catch((err) => console.warn('[kwentra] restrictions at boot:', err.message));
+      return report;
+    }),
   startAutoSync,
   onKwentraWebhook,
   syncReservationAvailability,

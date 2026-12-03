@@ -29,7 +29,8 @@ function brandMinNightsFor(listing, site) {
     .replace(/^prime\s+/i, '')
     .toLowerCase();
   const brand = (site?.brands?.items || []).find((b) => String(b.name || '').toLowerCase() === key);
-  return Math.max(1, Number(brand?.minNights) || Number(listing?.minNights) || 1);
+  // The stricter of the brand's minimum (admin) and Kwentra's minimum stay for this unit's website rates.
+  return Math.max(1, Number(brand?.minNights) || 1, Number(listing?.minNights) || 1, sync.kwentraMinNights(listing));
 }
 
 function pmsRoomTypeId(listing, explicit) {
@@ -340,6 +341,29 @@ async function bookDirect(req, res, next) {
         return res.status(422).json({
           code: 'kwentra_rejected',
           error: 'This room type cannot take that combination of adults and children',
+        });
+      }
+      // Kwentra's own rules for these exact dates and this rate (minimum stay, close-outs, closed
+      // arrival/departure days): a stay Kwentra would refuse is turned down here, with the reason.
+      const place = await sync.kwentraPlaceForUnit(listing);
+      const rules = place.ok
+        ? await sync.checkStayRestrictions({
+            tenantId: place.tenantId,
+            roomTypeId: listing.kwentraRoomTypeId,
+            planCode: value.ratePlan?.code,
+            arrival: value.arrivalDate,
+            departure: value.departureDate,
+          })
+        : { ok: true };
+      if (!rules.ok) {
+        console.warn(`[booking] ${listing.slug} ${value.arrivalDate}→${value.departureDate}: Kwentra rule — ${rules.reason}`);
+        return res.status(422).json({
+          code: 'stay_rules',
+          minNights: rules.minNights || undefined,
+          error: rules.minNights
+            ? `This stay needs at least ${rules.minNights} nights for these dates`
+            : 'These dates are not open for online booking — please choose other dates',
+          fields: rules.minNights ? { departureDate: `Minimum stay is ${rules.minNights} nights` } : undefined,
         });
       }
     }

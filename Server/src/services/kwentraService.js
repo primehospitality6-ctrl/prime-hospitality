@@ -952,6 +952,36 @@ function normalizeRateDetail(row = {}) {
   };
 }
 
+/**
+ * Rate restrictions of a tenant (GET /api/reservation/raterestriction/), each a list of
+ * { rate_plan, room_type (null = all), start_date, end_date, min, max, blocked, apply_on }:
+ * stay_through (any night in range → stay length between min and max), lenght_of_stay (by arrival
+ * date; blocked = not sellable), close_out (nights not sellable), close_to_arrival, close_to_departure.
+ * Cached for 10 minutes.
+ */
+const restrictionCache = new Map();
+async function rateRestrictions(tenantId, { fresh = false } = {}) {
+  const tenant = String(tenantId || getTenantId());
+  const hit = restrictionCache.get(tenant);
+  if (!fresh && hit && Date.now() - hit.at < 10 * 60 * 1000) return hit.data;
+  const raw = await kwentraFetch('/api/reservation/raterestriction/', { tenantId: tenant, query: { page_size: 5000 } });
+  const data = {};
+  for (const kind of ['stay_through', 'lenght_of_stay', 'close_out', 'close_to_arrival', 'close_to_departure']) {
+    data[kind] = (Array.isArray(raw?.[kind]) ? raw[kind] : []).map((r) => ({
+      rateId: String(r.rate_plan ?? ''),
+      roomTypeId: r.room_type == null ? null : String(r.room_type),
+      from: r.start_date || '0000-01-01',
+      to: r.end_date || '9999-12-31',
+      min: Number(r.min) > 0 ? Number(r.min) : null,
+      max: Number(r.max) > 0 ? Number(r.max) : null,
+      blocked: r.blocked === true,
+      applyOn: String(r.apply_on || 'all').toLowerCase(),
+    }));
+  }
+  restrictionCache.set(tenant, { at: Date.now(), data });
+  return data;
+}
+
 async function fetchRateBody(id, tenant) {
   let last = null;
   for (const path of [`/api/reservation/rate/v2/${id}/`, `/api/reservation/rate/v3/${id}/`]) {
@@ -1641,6 +1671,7 @@ async function uploadGuestAttachment(profileId, fileBuffer, filename, contentTyp
 
 module.exports = {
   isConfigured,
+  rateRestrictions,
   runInBackground,
   queueStatus,
   authStatus,

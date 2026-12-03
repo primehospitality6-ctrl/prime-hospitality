@@ -185,4 +185,30 @@ async function applyContactNumbers({ force = false } = {}) {
   return { id: CONTACT_PATCH_ID, applied: true };
 }
 
-module.exports = { applyContentPatch, applyContactNumbers, unitPatch, amenitiesOf, describe };
+/** Prime Select stays are at least 2 nights (2026-12-03); still editable in Admin › Brands afterwards. */
+const SELECT_MIN_PATCH_ID = 'select-min-2-nights-2026-12-03';
+async function applySelectMinNights({ force = false } = {}) {
+  if (!force && (await alreadyApplied(SELECT_MIN_PATCH_ID))) return { id: SELECT_MIN_PATCH_ID, skipped: true };
+  const site = await store.getSite();
+  const items = (site?.brands?.items || []).map((b) => (String(b.name || '').toLowerCase() === 'select' ? { ...b, minNights: Math.max(2, Number(b.minNights) || 1) } : b));
+  if (!items.some((b) => String(b.name || '').toLowerCase() === 'select')) return { id: SELECT_MIN_PATCH_ID, skipped: true, reason: 'no Select brand' };
+  await store.saveSite({ brands: { ...(site.brands || {}), items } });
+  // Properties with no brand on the website (their names do not start with "Prime …"); the company's
+  // sheets list them as Prime Select (and Almanzel Sheikh Zayed as Prime Inn), so the brand rules apply.
+  const BRANDS = {
+    'marvel-city-new-cairo': 'Select',
+    'point-90-new-cairo': 'Select',
+    'porto-new-cairo': 'Select',
+    'the-village-gate': 'Select',
+    'almanzel-sheikh-zayed': 'Inn',
+  };
+  for (const [id, brand] of Object.entries(BRANDS)) {
+    const compound = await store.findCompound(id).catch(() => null);
+    if (compound && !String(compound.brand || '').trim()) await store.updateCompound(id, { brand }).catch((err) => console.warn(`[content] brand ${id}:`, err.message));
+  }
+  await store.markDataPatchApplied(SELECT_MIN_PATCH_ID, { select: 2, brandsSet: Object.keys(BRANDS).length });
+  console.log(`[content] ${SELECT_MIN_PATCH_ID}: Prime Select minimum stay set to 2 nights`);
+  return { id: SELECT_MIN_PATCH_ID, applied: true };
+}
+
+module.exports = { applyContentPatch, applyContactNumbers, applySelectMinNights, unitPatch, amenitiesOf, describe };

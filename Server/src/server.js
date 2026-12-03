@@ -25,6 +25,9 @@ bootApp()
           require('./services/contentPatch')
             .applyContactNumbers()
             .catch((err) => console.warn('[content] contact numbers failed:', err.message));
+          require('./services/contentPatch')
+            .applySelectMinNights()
+            .catch((err) => console.warn('[content] Select minimum stay failed:', err.message));
           sync.startAutoSync();
           // Paid bookings that did not reach Kwentra are retried every few minutes for two hours.
           require('./services/bookingRecovery').start();

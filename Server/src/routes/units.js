@@ -70,7 +70,9 @@ function listUnit(unit, offers = []) {
 
 function publicUnit(unit, offers = []) {
   const { unitNumbers: _n, kwentraSnapshot: _s, driveFolderUrl: _d, completeness: _c, live: _l, ...rest } = unit;
-  return { ...rest, currency: 'USD', offer: offerFor(unit, offers) };
+  // Kwentra's minimum stay for this unit's website rates (the brand minimum is applied on top).
+  const minNights = Math.max(Number(unit.minNights) || 1, sync.kwentraMinNights(unit));
+  return { ...rest, minNights, currency: 'USD', offer: offerFor(unit, offers) };
 }
 
 function matchesFilters(listing, params = {}) {
