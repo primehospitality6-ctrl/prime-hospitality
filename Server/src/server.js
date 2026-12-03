@@ -26,6 +26,8 @@ bootApp()
             .applyContactNumbers()
             .catch((err) => console.warn('[content] contact numbers failed:', err.message));
           sync.startAutoSync();
+          // Paid bookings that did not reach Kwentra are retried every few minutes for two hours.
+          require('./services/bookingRecovery').start();
           sync.warmAvailability().catch((err) => console.warn('[kwentra] boot availability failed:', err.message));
           require('./services/emailService').warm();
         } catch (err) {

@@ -1812,7 +1812,7 @@ function finishSync() {
   const again = syncState.pending;
   syncState.pending = false;
   syncState.running = false;
-  if (again) setImmediate(() => scheduledSync().catch((err) => console.warn('[kwentra] interval sync failed:', err.message)));
+  if (again) setImmediate(() => kwentra.runInBackground(() => scheduledSync()).catch((err) => console.warn('[kwentra] interval sync failed:', err.message)));
 }
 
 /** Last Kwentra availability read per tenant + room type. The minute sync fills a 12-month window. */
@@ -2807,7 +2807,7 @@ async function pullRatesFromWebhook(tenants) {
 /** Full tenant blocked-nights pull (boot / admin / availability webhook). */
 function scheduleAvailabilityRefresh(tenantId) {
   if (!kwentra.isConfigured()) return { queued: false };
-  return queueWebhook('availability', tenantId, pullAvailabilityFromWebhook, 50);
+  return queueWebhook('availability', tenantId, (...args) => kwentra.runInBackground(() => pullAvailabilityFromWebhook(...args)), 50);
 }
 
 /**
@@ -2838,6 +2838,11 @@ function onKwentraWebhook({ type, tenantId, body } = {}) {
     return { action: 'reservation', instant: true, ...scheduleAvailabilityRefresh(tenantId) };
   }
   return { action: 'ignored', queued: false };
+}
+
+function catalogEveryMinutes() {
+  const minutes = Number(process.env.KWENTRA_CATALOG_MINUTES);
+  return Number.isFinite(minutes) && minutes >= 5 ? minutes : 30;
 }
 
 function syncEveryMinutes() {
@@ -2886,7 +2891,12 @@ async function scheduledSync() {
     report.errors.push({ kind, message: err.message });
     report.ok = false;
   };
-  try {
+  // The catalogue (properties, room types, occupancy, rates) changes rarely: refresh it every
+  // KWENTRA_CATALOG_MINUTES (30 by default). Availability below is refreshed on every run.
+  const catalogDue = Date.now() - (syncState.catalogAt || 0) >= catalogEveryMinutes() * 60 * 1000;
+  report.catalog = catalogDue;
+  if (catalogDue) try {
+    syncState.catalogAt = Date.now();
     await discoverProperties(report, fail);
     const compounds = await listCmsCompounds();
     for (const target of tenantTargets(compounds)) {
@@ -2934,7 +2944,7 @@ function startAutoSync() {
   if (syncState.timer) clearInterval(syncState.timer);
   const ms = syncEveryMinutes() * 60 * 1000;
   syncState.timer = setInterval(() => {
-    scheduledSync().catch((err) => console.warn('[kwentra] interval sync failed:', err.message));
+    kwentra.runInBackground(() => scheduledSync()).catch((err) => console.warn('[kwentra] interval sync failed:', err.message));
   }, ms);
   syncState.timer.unref?.();
   console.log(`[kwentra] auto sync every ${syncEveryMinutes()} minutes`);
@@ -3075,8 +3085,9 @@ module.exports = {
   normalizeRoom,
   publicProperty,
   syncStatus,
-  syncFromKwentra,
-  warmAvailability,
+  // Sync work runs in Kwentra's background lane, behind guest bookings and live prices.
+  syncFromKwentra: (...args) => kwentra.runInBackground(() => syncFromKwentra(...args)),
+  warmAvailability: (...args) => kwentra.runInBackground(() => warmAvailability(...args)),
   startAutoSync,
   onKwentraWebhook,
   syncReservationAvailability,

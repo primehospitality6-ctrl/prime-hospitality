@@ -5,7 +5,7 @@
 
 const nodemailer = require('nodemailer');
 const { query } = require('../config/database');
-const { getSite, findUnit } = require('../lib/cmsStore');
+const { getSite, findUnit, findCompound } = require('../lib/cmsStore');
 const { RATE_PLANS, countryName } = require('../lib/pms');
 
 const INK = '#231F20';
@@ -297,15 +297,18 @@ function buildConfirmationHtml(booking, context) {
     .join(locale === 'ar' ? ' · ' : ' · ');
   const others = (booking.otherGuestNames || []).filter(Boolean).join(locale === 'ar' ? '، ' : ', ');
   const plan = RATE_PLANS.find((item) => item.code === booking.ratePlanCode);
-  const rateLabel = [booking.ratePlanName || (locale === 'ar' ? plan?.nameAr : plan?.name), locale === 'ar' ? plan?.descriptionAr : plan?.description]
-    .filter(Boolean)
-    .join(' — ');
+  // "Room only — meals not included." already starts with the plan's name: say it once.
+  const planName = locale === 'ar' ? plan?.nameAr || booking.ratePlanName : booking.ratePlanName || plan?.name;
+  const planText = locale === 'ar' ? plan?.descriptionAr : plan?.description;
+  const rateLabel = planText && planName && String(planText).toLowerCase().startsWith(String(planName).toLowerCase())
+    ? planText
+    : [planName, planText].filter(Boolean).join(' — ');
   const stayTotal = money(booking.rateAmount ?? booking.amount, booking.rateCurrency || booking.currency || 'USD');
   const charged = booking.chargeAmount ? money(booking.chargeAmount, booking.chargeCurrency || 'EGP') : '';
   const rows = [
     ['property', booking.property || booking.listingTitle],
     ['destination', booking.destination],
-    ['unit', booking.roomType && booking.roomType !== booking.property ? booking.roomType : ''],
+    ['unit', context.unitName && context.unitName !== booking.property ? context.unitName : ''],
     ['arrival', [formatDate(booking.arrivalDate, locale), checkIn ? `${copy.from} ${checkIn}` : ''].filter(Boolean).join(' · ')],
     ['departure', [formatDate(booking.departureDate, locale), checkOut ? `${copy.by} ${checkOut}` : ''].filter(Boolean).join(' · ')],
     ['nights', booking.nights ? copy.nightCount(Number(booking.nights)) : ''],
@@ -330,8 +333,9 @@ function buildConfirmationHtml(booking, context) {
 
   const detail = rows.filter((row) => row[1] && ![copy.arrival, copy.departure, copy.nights].includes(row[0]));
   const logo = `${siteUrl()}/brand/logo-light.png`;
-  const where = [booking.property, booking.destination, business.address].filter(Boolean).join(', ');
-  const mapHref = where ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(where)}` : '';
+  // The property's own address and map link (not the company office).
+  const where = context.propertyAddress || [booking.property, booking.destination].filter(Boolean).join(', ');
+  const mapHref = context.propertyMapsUrl || (where ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([booking.property, where].join(', '))}` : '');
   const preheader = copy.preheader(booking.voucherNumber || '', formatDate(booking.arrivalDate, locale));
 
   return `<!DOCTYPE html>
@@ -441,7 +445,7 @@ function buildConfirmationText(booking, context) {
     booking.voucherNumber ? `${copy.confirmation}: ${booking.voucherNumber}` : '',
     `${copy.property}: ${booking.property || booking.listingTitle || ''}`,
     booking.destination ? `${copy.destination}: ${booking.destination}` : '',
-    booking.roomType ? `${copy.unit}: ${booking.roomType}` : '',
+    context.unitName || booking.roomType ? `${copy.unit}: ${context.unitName || booking.roomType}` : '',
     `${copy.arrival}: ${booking.arrivalDate} ${copy.from} ${clock(booking.checkInTime || '15:00')}`,
     `${copy.departure}: ${booking.departureDate} ${copy.by} ${clock(booking.checkOutTime || '12:00')}`,
     `${copy.stayTotal}: ${money(booking.rateAmount ?? booking.amount, booking.rateCurrency || 'USD')}`,
@@ -489,8 +493,16 @@ async function confirmationContext(booking) {
   const refundSource = (locale === 'ar' && legal.ar) || legal.en || '';
   const plan = RATE_PLANS.find((item) => item.code === booking.ratePlanCode);
   const maxGuests = Number(listing?.maxGuests) || 0;
+  const compoundId = listing?.compoundId || booking.propertyId;
+  const compound = compoundId ? await findCompound(compoundId).catch(() => null) : null;
+  // Older bookings saved only the category ("1BR"); the unit's own name tells the guest and staff which unit it is.
+  const savedName = String(booking.roomType || '').trim();
+  const unitName = savedName && !/^(studio|\d+\s*br)$/i.test(savedName) ? savedName : listing?.title || savedName;
   return {
     business,
+    unitName,
+    propertyAddress: compound?.address || '',
+    propertyMapsUrl: compound?.mapsUrl || '',
     image: imageUrl(listing),
     houseRules: ruleLines(business.houseRules, locale, maxGuests),
     guestRegulations: ruleLines(business.guestRegulations, locale, maxGuests),
@@ -550,10 +562,58 @@ async function sendBookingConfirmation(booking) {
   }
 }
 
+/**
+ * Tell reservations at once when a paid website booking could not be put into Kwentra (or needs a
+ * hand), with everything needed to enter it by hand. Goes to STAFF_ALERT_EMAIL (comma-separated),
+ * else the business email. `resolved` sends the all-clear after an automatic retry worked.
+ */
+async function sendStaffAlert(booking, { issue = '', resolved = false, attempts = 0 } = {}) {
+  if (!isConfigured() || !booking) return { sent: false, reason: 'not_configured' };
+  const site = await getSite().catch(() => null);
+  const to = String(process.env.STAFF_ALERT_EMAIL || site?.business?.email || '').trim();
+  const transport = getTransporter();
+  if (!to || !transport) return { sent: false, reason: 'no_recipient' };
+  const from = env('SMTP_FROM', 'MAIL_FROM') || env('SMTP_USER', 'MAIL_USER');
+  const context = await confirmationContext(booking).catch(() => ({}));
+  const rows = [
+    ['Voucher', booking.voucherNumber],
+    ['Guest', booking.primaryGuestName || booking.name],
+    ['Other guests', (booking.otherGuestNames || []).filter(Boolean).join(', ')],
+    ['Phone', booking.phone],
+    ['Email', booking.email],
+    ['Property', booking.property],
+    ['Unit', context.unitName || booking.roomType],
+    ['Kwentra room type', booking.kwentraRoomTypeId],
+    ['Dates', `${booking.arrivalDate} → ${booking.departureDate} (${booking.nights || '?'} night${Number(booking.nights) === 1 ? '' : 's'})`],
+    ['Guests', `${booking.adults || 0} adult(s)${booking.children ? `, ${booking.children} child(ren)` : ''}`],
+    ['Rate', booking.ratePlanName],
+    ['Stay total', `${booking.rateAmount} ${booking.rateCurrency || 'USD'}`],
+    ['Paid by card', booking.chargeAmount ? `${booking.chargeAmount} ${booking.chargeCurrency || 'EGP'}` : ''],
+    ['Paymob transaction', booking.paymentTransactionId],
+    ['Kwentra reservation', booking.kwentraReservationId],
+  ].filter(([, v]) => v != null && String(v).trim() !== '');
+  const subject = resolved
+    ? `Resolved: ${booking.voucherNumber} is now in Kwentra`
+    : `ACTION NEEDED: paid website booking ${booking.voucherNumber} — ${booking.property}`;
+  const intro = resolved
+    ? `The paid website booking below was put into Kwentra automatically after ${attempts} attempt(s). Nothing to do.`
+    : `A guest paid on the website but the booking needs a hand in Kwentra. The website keeps retrying every few minutes for two hours and will email again when it succeeds.${issue ? `\n\nReason: ${issue}` : ''}`;
+  const text = `${intro}\n\n${rows.map(([k, v]) => `${k}: ${v}`).join('\n')}\n`;
+  const html = `<div style="font-family:Arial,sans-serif;font-size:14px;color:#231F20;max-width:640px">
+<p style="font-size:16px;font-weight:bold;color:${resolved ? '#1f7a3a' : '#b42318'}">${escapeHtml(subject)}</p>
+<p style="white-space:pre-line">${escapeHtml(intro)}</p>
+<table cellpadding="6" style="border-collapse:collapse;width:100%">${rows
+    .map(([k, v]) => `<tr><td style="border-bottom:1px solid #eee;color:#6D6E71;width:170px">${escapeHtml(k)}</td><td style="border-bottom:1px solid #eee">${escapeHtml(String(v))}</td></tr>`)
+    .join('')}</table></div>`;
+  await transport.sendMail({ from: `"Prime Hospitality website" <${from}>`, to, subject, text, html });
+  return { sent: true };
+}
+
 module.exports = {
   isConfigured,
   warm,
   sendBookingConfirmation,
+  sendStaffAlert,
   buildConfirmationHtml,
   confirmationContext,
 };

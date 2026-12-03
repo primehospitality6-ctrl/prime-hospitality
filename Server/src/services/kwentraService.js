@@ -207,30 +207,80 @@ function passwordStatus() {
 
 /*
  * Kwentra allows 7 calls per second. Every request takes a slot first; at most KWENTRA_MAX_RPS
- * (default 6, a margin under the limit) start in any one-second window, the rest wait their turn.
+ * (default 6, a margin under the limit) start in any one-second window.
+ *
+ * Two lanes: guest work (booking, payment posting, live prices and availability) always goes first;
+ * the background sync (code run through runInBackground) waits behind it and never uses more than
+ * KWENTRA_SYNC_MAX_RPS (default 4) slots a second, so a guest never queues behind a whole sync.
  */
+const { AsyncLocalStorage } = require('async_hooks');
+const lane = new AsyncLocalStorage();
+
+/** Run Kwentra calls made inside fn in the background lane (the catalogue / availability sync). */
+function runInBackground(fn) {
+  return lane.run('background', fn);
+}
+
 const startTimes = [];
-let slotQueue = Promise.resolve();
+const waiting = { guest: [], background: [] };
+let pumping = false;
 
 function maxPerSecond() {
   const n = Math.floor(Number(process.env.KWENTRA_MAX_RPS));
   return n > 0 ? Math.min(n, 7) : 6;
 }
 
-function takeSlot() {
-  const turn = slotQueue.then(async () => {
-    for (;;) {
+function backgroundPerSecond() {
+  const n = Math.floor(Number(process.env.KWENTRA_SYNC_MAX_RPS));
+  return Math.max(1, Math.min(maxPerSecond() - 1, n > 0 ? n : 4));
+}
+
+async function pump() {
+  if (pumping) return;
+  pumping = true;
+  try {
+    while (waiting.guest.length || waiting.background.length) {
       const now = Date.now();
-      while (startTimes.length && now - startTimes[0] >= 1000) startTimes.shift();
-      if (startTimes.length < maxPerSecond()) {
-        startTimes.push(now);
-        return;
+      while (startTimes.length && now - startTimes[0].at >= 1000) startTimes.shift();
+      const used = startTimes.length;
+      const usedBackground = startTimes.filter((t) => t.background).length;
+      if (waiting.guest.length && used < maxPerSecond()) {
+        startTimes.push({ at: now, background: false });
+        waiting.guest.shift()();
+        continue;
       }
-      await sleep(1000 - (now - startTimes[0]) + 5);
+      if (!waiting.guest.length && waiting.background.length && used < maxPerSecond() && usedBackground < backgroundPerSecond()) {
+        startTimes.push({ at: now, background: true });
+        waiting.background.shift()();
+        continue;
+      }
+      await sleep(startTimes.length ? Math.max(5, 1000 - (now - startTimes[0].at) + 5) : 5);
     }
+  } finally {
+    pumping = false;
+  }
+}
+
+function takeSlot() {
+  const background = lane.getStore() === 'background';
+  if (!background && !waiting.guest.length) {
+    // A free slot right now goes straight to the guest, without waiting for the scheduler's next tick.
+    const now = Date.now();
+    while (startTimes.length && now - startTimes[0].at >= 1000) startTimes.shift();
+    if (startTimes.length < maxPerSecond()) {
+      startTimes.push({ at: now, background: false });
+      return Promise.resolve();
+    }
+  }
+  return new Promise((resolve) => {
+    waiting[background ? 'background' : 'guest'].push(resolve);
+    pump();
   });
-  slotQueue = turn.catch(() => {});
-  return turn;
+}
+
+/** How many calls wait in each lane (shown in the admin sync status). */
+function queueStatus() {
+  return { guest: waiting.guest.length, background: waiting.background.length };
 }
 
 /** Throttled to Kwentra's per-second limit; waits and retries on 429 */
@@ -1591,6 +1641,8 @@ async function uploadGuestAttachment(profileId, fileBuffer, filename, contentTyp
 
 module.exports = {
   isConfigured,
+  runInBackground,
+  queueStatus,
   authStatus,
   passwordStatus,
   getTenantId,

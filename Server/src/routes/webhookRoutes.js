@@ -56,6 +56,8 @@ async function markPaidAndPush(booking, { provider, transactionId, merchantOrder
     };
   }
   await sync.recordPaymentResult(booking, result);
+  // Not in Kwentra (or needs a hand): email reservations now; the recovery job keeps retrying.
+  require('../services/bookingRecovery').afterPush(booking, result).catch((err) => console.warn('[recovery]', err.message));
   return result;
 }
 

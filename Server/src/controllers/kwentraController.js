@@ -375,7 +375,8 @@ async function bookDirect(req, res, next) {
       propertyId: listing.compoundId || '',
       property: listing.compound || '',
       brand: listing.brand || '',
-      roomType: listing.unitType || listing.title,
+      // The unit's own name ("Superior One Bedroom Apartment with Balcony"), not just its category ("1BR")
+      roomType: listing.title || listing.unitType,
       kwentraRoomTypeId: pmsRoomTypeId(listing) || '',
       primaryGuestName: value.primaryGuestName,
       otherGuestNames: value.otherGuestNames,
