@@ -117,8 +117,15 @@ async function closeUnpaidBooking(booking, outcome, reason = '') {
   if (booking.status === status && booking.paymentStatus === outcome) return booking;
   const { updateBooking } = require('../lib/cmsStore');
   const patch = { status, paymentStatus: outcome };
-  console.log(`[payment] booking ${booking.voucherNumber || booking.id} ${status}${reason ? `: ${reason}` : ''} — not sent to Kwentra`);
-  return (await updateBooking(booking.id, patch)) || { ...booking, ...patch };
+  console.log(`[payment] booking ${booking.voucherNumber || booking.id} ${status}${reason ? `: ${reason}` : ''}`);
+  const saved = (await updateBooking(booking.id, patch)) || { ...booking, ...patch };
+  // Reserve-before-pay: give the room back in Kwentra. A failure here is retried by bookingRecovery.
+  if (booking.kwentraReservationId && !booking.kwentraCancelledAt) {
+    const released = await require('./kwentraSync').releaseCheckoutReservation({ ...booking, ...patch }, reason || status);
+    if (released.ok) await updateBooking(booking.id, { kwentraCancelledAt: new Date().toISOString() });
+    else console.warn(`[payment] could not cancel Kwentra reservation ${booking.kwentraReservationId}: ${released.error} — will retry`);
+  }
+  return saved;
 }
 
 /** Unpaid bookings older than the payment page's life are expired. */

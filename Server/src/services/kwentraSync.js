@@ -1518,56 +1518,105 @@ async function paymobIntegrationForUnit(listing) {
  * now, confirmed, so unpaid checkouts never take a room. Then the payment is recorded on it.
  * `issue` says what staff must do by hand when something could not be done.
  */
+/**
+ * Create the guest profile and the confirmed reservation in Kwentra for a website booking.
+ * → { ok, reservationId, accountId, profileId, conflict, error, extrasIssue }
+ */
+async function createReservationFor(booking) {
+  const listing = await findUnit(booking.listingId || booking.slug);
+  if (!isLinked(listing)) return { ok: false, error: 'this unit is not linked to Kwentra' };
+  const tenantId = await tenantForUnit(listing);
+  let profileId = booking.kwentraProfileId || null;
+  if (!profileId) {
+    try {
+      const guest = await kwentra.sendGuestFromWebsite(
+        {
+          name: booking.primaryGuestName || booking.name,
+          email: booking.email,
+          phone: booking.phone,
+          notes: [`Voucher: ${booking.voucherNumber}`, booking.notes || ''].filter(Boolean).join(' | '),
+          nationality: booking.nationality || booking.reservationCountry,
+          country: booking.reservationCountry,
+        },
+        { tenantId }
+      );
+      profileId = guest.profile?.id != null ? String(guest.profile.id) : null;
+    } catch (err) {
+      console.warn('[kwentra] guest profile push failed:', err.message);
+    }
+  }
+  const nights = Number(booking.nights) || 1;
+  const plan = pms.ratePlansForStay(nights).find((p) => p.code === booking.ratePlanCode) || { code: booking.ratePlanCode, adjustmentPct: 0 };
+  const created = await pushReservation({ booking, listing, guestProfileId: profileId, ratePlan: plan, hold: false });
+  if (!created.pushed) {
+    return { ok: false, profileId, conflict: Boolean(created.conflict), error: created.error || created.reason || 'Kwentra refused the reservation' };
+  }
+  const extrasIssue = created.extras?.errors?.length
+    ? `Reservation ${created.reservationId} is in Kwentra but other guests or the special request were not saved (${created.extras.errors.join('; ')}). Add them on the reservation before arrival.`
+    : '';
+  return { ok: true, tenantId, reservationId: created.reservationId, accountId: created.accountId || null, profileId, extrasIssue };
+}
+
+/**
+ * Checkout: the reservation is made in Kwentra BEFORE the guest pays, so a charged guest always has
+ * one. If Kwentra refuses, the guest is told and never charged. Not paid → releaseCheckoutReservation.
+ */
+async function reserveForCheckout(booking) {
+  if (!kwentra.isConfigured()) return { ok: false, error: 'Kwentra is not configured' };
+  const made = await createReservationFor(booking);
+  if (!made.ok) return made;
+  kwentra
+    .addReservationNote(
+      made.reservationId,
+      `Website booking ${booking.voucherNumber}: awaiting online card payment. If it is not paid within about an hour, the website cancels this reservation automatically.`,
+      { type: 'internal', tenantId: made.tenantId }
+    )
+    .catch(() => {});
+  return made;
+}
+
+/** Cancel the Kwentra reservation of a checkout that was never paid. → { ok, error } */
+async function releaseCheckoutReservation(booking, reason = 'Online payment not completed') {
+  if (!booking?.kwentraReservationId || booking.paymentStatus === 'paid') return { ok: true, skipped: true };
+  try {
+    const tenantId = await tenantForBooking(booking);
+    const current = await kwentra.getReservation(booking.kwentraReservationId, { tenantId, includes: ['state.name'] }).catch(() => null);
+    if (!kwentra.isCancelledReservation(current)) {
+      await kwentra.cancelReservation(booking.kwentraReservationId, `Website ${booking.voucherNumber}: ${reason}`, { tenantId });
+    }
+    kwentra.clearLiveCache(tenantId);
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
+}
+
 async function pushPaidBooking(booking, payment = {}) {
   if (!kwentra.isConfigured()) return { pushed: false, reason: 'not_configured' };
   let reservationId = booking.kwentraReservationId || null;
   let profileId = booking.kwentraProfileId || null;
   let guestIssue = '';
   if (!reservationId) {
-    const listing = await findUnit(booking.listingId || booking.slug);
-    if (!isLinked(listing)) return { pushed: false, reason: 'not_linked' };
-    const tenantId = await tenantForUnit(listing);
-    if (!profileId) {
-      try {
-        const guest = await kwentra.sendGuestFromWebsite(
-          {
-            name: booking.primaryGuestName || booking.name,
-            email: booking.email,
-            phone: booking.phone,
-            notes: [`Voucher: ${booking.voucherNumber}`, booking.notes || ''].filter(Boolean).join(' | '),
-            nationality: booking.nationality || booking.reservationCountry,
-            country: booking.reservationCountry,
-          },
-          { tenantId }
-        );
-        profileId = guest.profile?.id != null ? String(guest.profile.id) : null;
-      } catch (err) {
-        console.warn('[kwentra] guest profile push failed:', err.message);
-      }
-    }
-    const nights = Number(booking.nights) || 1;
-    const plan = pms.ratePlansForStay(nights).find((p) => p.code === booking.ratePlanCode) || { code: booking.ratePlanCode, adjustmentPct: 0 };
-    const created = await pushReservation({ booking, listing, guestProfileId: profileId, ratePlan: plan, hold: false });
-    if (!created.pushed) {
-      const why = created.conflict ? 'no room of this type is free in Kwentra any more' : `Kwentra refused the reservation (${created.error || created.reason})`;
-    return {
-      pushed: false,
+    const made = await createReservationFor(booking);
+    profileId = made.profileId || profileId;
+    if (!made.ok) {
+      const why = made.conflict ? 'no room of this type is free in Kwentra any more' : `Kwentra refused the reservation (${made.error})`;
+      return {
+        pushed: false,
         profileId,
-        errors: [created.error || created.reason],
+        errors: [made.error],
         issue: `Guest paid but ${why}. Book it by hand in Kwentra or refund the guest.`,
       };
     }
-    reservationId = created.reservationId;
-    if (created.accountId) booking.kwentraAccountId = created.accountId;
-    if (created.extras?.errors?.length) {
-      const missing = created.extras.errors.join('; ');
-      guestIssue = `Reservation ${reservationId} is in Kwentra but other guests or the special request were not saved (${missing}). Add them on the reservation before arrival.`;
-    }
+    reservationId = made.reservationId;
+    if (made.accountId) booking.kwentraAccountId = made.accountId;
+    guestIssue = made.extrasIssue;
   }
   const result = await pushPayment({ ...payment, booking, reservationId });
   if (guestIssue) result.issue = [guestIssue, result.issue].filter(Boolean).join(' ');
   return { ...result, profileId };
 }
+
 
 /**
  * Record a website payment on its Kwentra reservation: an ON_HOLD reservation is confirmed (full update,
@@ -3076,6 +3125,8 @@ module.exports = {
   paymobIntegrationForUnit,
   paymobIntegrationSummary,
   pushPaidBooking,
+  reserveForCheckout,
+  releaseCheckoutReservation,
   recordPaymentResult,
   buildReservationPayload,
   saveUnitWithSync,

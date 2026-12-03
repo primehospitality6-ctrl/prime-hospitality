@@ -15,6 +15,14 @@ const pms = require('../lib/pms');
 const emailService = require('../services/emailService');
 const { resolveWindow, buildAvailability, buildPricing } = require('../lib/mockCalendar');
 
+/**
+ * Reserve in Kwentra before the guest pays (default). KWENTRA_RESERVE_BEFORE_PAYMENT=false goes back
+ * to creating the reservation only after payment.
+ */
+function reserveFirst() {
+  return String(process.env.KWENTRA_RESERVE_BEFORE_PAYMENT || 'true').trim().toLowerCase() !== 'false';
+}
+
 function brandMinNightsFor(listing, site) {
   const key = String(listing?.brand || '')
     .trim()
@@ -451,6 +459,25 @@ async function bookDirect(req, res, next) {
           return res.status(422).json({ code: 'kwentra_rejected', error: 'This stay cannot be booked online right now' });
         }
       }
+      // Reserve-before-pay: the reservation is made in Kwentra first. If Kwentra refuses, the guest is
+      // told now and never charged; a charged guest therefore always has a reservation.
+      if (reserveFirst()) {
+        const reserved = await sync.reserveForCheckout(booking);
+        if (!reserved.ok) {
+          console.warn(`[booking] ${voucherNumber} ${listing.slug}: Kwentra refused before payment — ${reserved.error}`);
+          return res.status(409).json({
+            code: 'kwentra_rejected',
+            conflict: Boolean(reserved.conflict),
+            error: reserved.conflict
+              ? 'This stay was just taken — please choose other dates'
+              : 'We could not secure this stay right now. You have not been charged — please try again in a moment or contact us on WhatsApp.',
+          });
+        }
+        booking.kwentraReservationId = reserved.reservationId;
+        booking.kwentraAccountId = reserved.accountId;
+        booking.kwentraProfileId = reserved.profileId;
+        booking.kwentraIssue = reserved.extrasIssue || '';
+      }
       paymentSession = await payment.createPaymentSession({
         amount: booking.rateAmount,
         currency: booking.rateCurrency,
@@ -470,6 +497,13 @@ async function bookDirect(req, res, next) {
       });
     } catch (err) {
       console.warn('[payment] session failed:', err.message);
+      // Payment never opened: give the room back in Kwentra.
+      if (booking.kwentraReservationId) {
+        sync
+          .releaseCheckoutReservation(booking, 'payment page could not be opened')
+          .then((r) => !r.ok && console.error(`[booking] ${voucherNumber}: could not cancel Kwentra reservation ${booking.kwentraReservationId} — ${r.error}`))
+          .catch(() => {});
+      }
       return res.status(422).json({
         code: 'kwentra_rejected',
         error: 'Payment could not be opened',

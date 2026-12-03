@@ -607,6 +607,8 @@ async function updateBooking(id, patch) {
   if (patch.confirmationEmailSentAt !== undefined) row.confirmation_email_sent_at = patch.confirmationEmailSentAt;
   if (patch.paidIntegrationId !== undefined) row.paid_integration_id = patch.paidIntegrationId || null;
   if (patch.paymentTransactionId !== undefined) row.payment_transaction_id = patch.paymentTransactionId || null;
+  if (patch.kwentraCancelledAt !== undefined) row.kwentra_cancelled_at = patch.kwentraCancelledAt || null;
+  if (patch.chargeAmount !== undefined) row.charge_amount = patch.chargeAmount;
   if (!UUID_RE.test(String(id))) return null;
   return bookingFromRow(await updateRow('bookings', id, row));
 }

@@ -59,7 +59,7 @@ async function retryOne(booking) {
   const state = attempts.get(booking.id) || { count: 0, alerted: false };
   attempts.set(booking.id, state);
   state.count += 1;
-  let reservationId = await existingReservation(booking).catch(() => null);
+  let reservationId = booking.kwentraReservationId || (await existingReservation(booking).catch(() => null));
   let result;
   if (reservationId) {
     // Already in Kwentra: link it and post the payment on it (pushPayment never posts twice).
@@ -71,23 +71,65 @@ async function retryOne(booking) {
   }
   await sync.recordPaymentResult(booking, result);
   if (reservationId) {
-    console.log(`[recovery] ${booking.voucherNumber} is in Kwentra (reservation ${reservationId}) after ${state.count} retr${state.count === 1 ? 'y' : 'ies'}`);
     const fresh = (await findBooking(booking.id).catch(() => null)) || booking;
-    if (state.alerted) email.sendStaffAlert(fresh, { resolved: !fresh.kwentraIssue, issue: fresh.kwentraIssue, attempts: state.count + 1 }).catch(() => {});
-    attempts.delete(booking.id);
+    if (!fresh.kwentraIssue || !POSTING_PROBLEM.test(fresh.kwentraIssue)) {
+      console.log(`[recovery] ${booking.voucherNumber} is in Kwentra (reservation ${reservationId}) after ${state.count} retr${state.count === 1 ? 'y' : 'ies'}`);
+      if (state.alerted) email.sendStaffAlert(fresh, { resolved: !fresh.kwentraIssue, issue: fresh.kwentraIssue, attempts: state.count + 1 }).catch(() => {});
+      attempts.delete(booking.id);
+    } else if (!state.alerted) {
+      await afterPush(fresh, result);
+    }
   } else if (!state.alerted) {
     await afterPush(booking, result);
   }
 }
 
-/** Paid bookings from the last RETRY_HOURS that are still not in Kwentra. */
+/** A payment that reached the reservation but not its folio is posted again (never twice). */
+const POSTING_PROBLEM = /post it by hand|could not be found on it/i;
+
+/** Unpaid checkouts: their Kwentra reservation must be cancelled (reserve-before-pay). */
+const cancelTries = new Map();
+async function releaseUnpaid(all) {
+  const payment = require('./paymentService');
+  // Checkouts older than the payment page's life become "expired" (and release their room).
+  await payment.expireUnpaidBookings(all);
+  const stuck = all.filter(
+    (b) => b.paymentStatus !== 'paid' && ['payment_failed', 'cancelled', 'expired'].includes(b.status) && b.kwentraReservationId && !b.kwentraCancelledAt
+  );
+  for (const booking of stuck) {
+    const released = await sync.releaseCheckoutReservation(booking, `online payment ${booking.paymentStatus || booking.status}`);
+    if (released.ok) {
+      await updateBooking(booking.id, { kwentraCancelledAt: new Date().toISOString() });
+      cancelTries.delete(booking.id);
+      continue;
+    }
+    const tries = (cancelTries.get(booking.id) || 0) + 1;
+    cancelTries.set(booking.id, tries);
+    if (tries === 3) {
+      email
+        .sendStaffAlert(booking, {
+          issue: `The guest did not pay, but the website could not cancel Kwentra reservation ${booking.kwentraReservationId} (${released.error}). Cancel it by hand so the room is free again.`,
+        })
+        .catch(() => {});
+    }
+  }
+}
+
+/** Paid bookings from the last RETRY_HOURS that are still not in Kwentra (or whose payment is not on the folio). */
 async function retryUnpushed() {
   if (running || !kwentra.isConfigured()) return;
   running = true;
   try {
+    const all = await listBookings();
+    try {
+      await releaseUnpaid(all);
+    } catch (err) {
+      console.warn('[recovery] releasing unpaid checkouts failed:', err.message);
+    }
     const since = Date.now() - RETRY_HOURS() * 3600 * 1000;
-    const due = (await listBookings()).filter(
-      (b) => b.paymentStatus === 'paid' && !b.kwentraReservationId && b.createdAt && new Date(b.createdAt).getTime() >= since
+    const recent = (b) => b.createdAt && new Date(b.createdAt).getTime() >= since;
+    const due = all.filter(
+      (b) => b.paymentStatus === 'paid' && recent(b) && (!b.kwentraReservationId || POSTING_PROBLEM.test(b.kwentraIssue || ''))
     );
     for (const booking of due) {
       try {

@@ -210,6 +210,8 @@ alter table bookings add column if not exists paymob_expected_integration_id tex
 alter table bookings add column if not exists integration_fallback text;
 alter table bookings add column if not exists paid_integration_id text;
 alter table bookings add column if not exists payment_transaction_id text;
+-- When the Kwentra reservation of an unpaid checkout was cancelled (reserve-before-pay)
+alter table bookings add column if not exists kwentra_cancelled_at timestamptz;
 
 create index if not exists bookings_external_ref_idx on bookings (external_ref);
 

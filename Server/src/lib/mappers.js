@@ -298,6 +298,7 @@ function bookingFromRow(row) {
     integrationFallback: row.integration_fallback || null,
     paidIntegrationId: row.paid_integration_id || null,
     paymentTransactionId: row.payment_transaction_id || null,
+    kwentraCancelledAt: row.kwentra_cancelled_at || null,
   };
 }
 
@@ -356,6 +357,7 @@ function bookingToRow(b) {
     integration_fallback: b.integrationFallback || null,
     paid_integration_id: b.paidIntegrationId || null,
     payment_transaction_id: b.paymentTransactionId || null,
+    kwentra_cancelled_at: b.kwentraCancelledAt || null,
   };
 }
 
