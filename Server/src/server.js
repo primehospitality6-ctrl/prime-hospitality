@@ -28,6 +28,9 @@ bootApp()
           require('./services/contentPatch')
             .applySelectMinNights()
             .catch((err) => console.warn('[content] Select minimum stay failed:', err.message));
+          require('./services/contentPatch')
+            .applyPolicies()
+            .catch((err) => console.warn('[content] policies failed:', err.message));
           sync.startAutoSync();
           // Paid bookings that did not reach Kwentra are retried every few minutes for two hours.
           require('./services/bookingRecovery').start();

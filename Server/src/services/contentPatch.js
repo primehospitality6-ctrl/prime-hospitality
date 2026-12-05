@@ -231,4 +231,73 @@ async function applySelectMinNights({ force = false } = {}) {
   return { id: SELECT_MIN_PATCH_ID, applied: true };
 }
 
-module.exports = { applyContentPatch, applyContactNumbers, applySelectMinNights, unitPatch, amenitiesOf, describe };
+/** The company's policies (2026-12-05): house rules, policies list, and the Refund Policy page. */
+const POLICIES_PATCH_ID = 'policies-2026-12-05';
+const r = (en, ar) => ({ en, ar });
+const HOUSE_RULES = [
+  r('Check-in from 3:00 PM, check-out by 12:00 PM. Early check-in and late check-out depend on availability and carry an extra charge.', 'تسجيل الوصول من الساعة 3:00 مساءً والمغادرة حتى الساعة 12:00 ظهرًا. الوصول المبكر والمغادرة المتأخرة حسب التوفر وبرسوم إضافية.'),
+  r('Maximum {guests} guests', 'الحد الأقصى {guests} ضيوف'),
+  r('Visitors are not allowed, except family members with an ID card or marriage certificate.', 'غير مسموح بالزوار إلا لأفراد العائلة مع تقديم بطاقة الهوية أو قسيمة الزواج.'),
+  r('Events and parties are not allowed.', 'غير مسموح بإقامة الحفلات أو المناسبات.'),
+  r('Pets are not allowed.', 'غير مسموح بالحيوانات الأليفة.'),
+  r('Any damage is deducted from the security deposit at check-out.', 'تُخصم أي أضرار من مبلغ التأمين عند المغادرة.'),
+  r('Loud noise is not allowed — please respect your neighbours.', 'غير مسموح بالضوضاء العالية احترامًا للجيران.'),
+  r("Please respect the compound's regulations and rules.", 'يرجى احترام لوائح وقواعد الكمبوند.'),
+];
+const GUEST_REGULATIONS = [
+  r('Reservations are open to families. Single-gender groups are permitted for non-Arab guests only.', 'الحجوزات متاحة للعائلات. مجموعات الجنس الواحد مسموحة لغير العرب فقط.'),
+  r('Egyptian and Arab couples must present a valid marriage certificate at check-in.', 'يجب على الأزواج المصريين والعرب تقديم قسيمة زواج سارية عند الوصول.'),
+];
+const POLICIES = [
+  r('Payment: online bookings are paid in full when you book. Bookings made with our reservations team need 50% of the total within 48 hours, or the booking is cancelled automatically.', 'الدفع: الحجوزات عبر الموقع تُدفع بالكامل عند الحجز. أما الحجوزات عن طريق فريق الحجوزات فيجب سداد 50% من إجمالي المبلغ خلال 48 ساعة وإلا يُلغى الحجز تلقائيًا.'),
+  r('Cancellation: free cancellation up to 7 days before the arrival date. Less than 7 days before arrival, the 50% deposit is non-refundable.', 'الإلغاء: إلغاء مجاني حتى 7 أيام قبل تاريخ الوصول. إذا تم الإلغاء قبل الوصول بأقل من 7 أيام يكون العربون (50%) غير قابل للاسترداد.'),
+  r('No-show: if you do not arrive, the full amount is charged.', 'عدم الحضور: في حالة عدم الحضور يتم تحصيل المبلغ بالكامل.'),
+  r('Security deposit: 1 night for stays of 1–6 nights, 2 nights for 7–13 nights, 5 nights for 14–29 nights, and 15 nights for stays of 30 nights or more.', 'مبلغ التأمين: ليلة واحدة للإقامة من 1 إلى 6 ليالٍ، وليلتان من 7 إلى 13 ليلة، و5 ليالٍ من 14 إلى 29 ليلة، و15 ليلة للإقامة 30 ليلة أو أكثر.'),
+  r('Housekeeping: free once every 4th night of your stay; additional visits carry an extra fee. Stays of 1–3 nights do not include free housekeeping.', 'خدمة التنظيف: مجانية مرة كل 4 ليالٍ من الإقامة، وأي مرات إضافية برسوم. الإقامة من ليلة إلى 3 ليالٍ لا تشمل خدمة تنظيف مجانية.'),
+  r('Weekly housekeeping is available on request (extra charge).', 'خدمة تنظيف أسبوعية متاحة عند الطلب (برسوم إضافية).'),
+  r('Pick-up and drop-off transport with HERTZ on request, with special discounts for Prime guests: +20 10 2348 8888.', 'خدمة توصيل من وإلى المطار أو أي مكان مع شركة HERTZ عند الطلب، بخصومات خاصة لضيوف برايم: ‎+20 10 2348 8888‎.'),
+];
+const REFUND_PAGE = {
+  en: [
+    '## Payment',
+    'Online bookings are paid in full when you book. Bookings made with our reservations team need 50% of the total within 48 hours, or the booking is cancelled automatically.',
+    '## Cancellation',
+    '- Free cancellation up to 7 days before the arrival date.\n- Less than 7 days before arrival, the 50% deposit is non-refundable.',
+    '## No-show',
+    'In case of a no-show, the full amount is charged.',
+    '## Security deposit',
+    '- Stays of 1–6 nights: 1 night\n- Stays of 7–13 nights: 2 nights\n- Stays of 14–29 nights: 5 nights\n- Stays of 30 nights or more: 15 nights',
+    'Any damage is deducted from the security deposit at check-out.',
+    '## Housekeeping',
+    '- Free housekeeping once every 4th night of stay; additional visits carry an extra fee.\n- Stays of 1–3 nights do not include free housekeeping.\n- Weekly housekeeping is available on request (extra charge).',
+  ].join('\n\n'),
+  ar: [
+    '## الدفع',
+    'الحجوزات عبر الموقع تُدفع بالكامل عند الحجز. أما الحجوزات عن طريق فريق الحجوزات فيجب سداد 50% من إجمالي المبلغ خلال 48 ساعة وإلا يُلغى الحجز تلقائيًا.',
+    '## الإلغاء',
+    '- إلغاء مجاني حتى 7 أيام قبل تاريخ الوصول.\n- إذا تم الإلغاء قبل الوصول بأقل من 7 أيام يكون العربون (50%) غير قابل للاسترداد.',
+    '## عدم الحضور',
+    'في حالة عدم الحضور يتم تحصيل المبلغ بالكامل.',
+    '## مبلغ التأمين',
+    '- الإقامة من 1 إلى 6 ليالٍ: ليلة واحدة\n- الإقامة من 7 إلى 13 ليلة: ليلتان\n- الإقامة من 14 إلى 29 ليلة: 5 ليالٍ\n- الإقامة 30 ليلة أو أكثر: 15 ليلة',
+    'تُخصم أي أضرار من مبلغ التأمين عند المغادرة.',
+    '## خدمة التنظيف',
+    '- خدمة تنظيف مجانية مرة كل 4 ليالٍ من الإقامة، وأي مرات إضافية برسوم.\n- الإقامة من ليلة إلى 3 ليالٍ لا تشمل خدمة تنظيف مجانية.\n- خدمة تنظيف أسبوعية متاحة عند الطلب (برسوم إضافية).',
+  ].join('\n\n'),
+};
+
+async function applyPolicies({ force = false } = {}) {
+  if (!force && (await alreadyApplied(POLICIES_PATCH_ID))) return { id: POLICIES_PATCH_ID, skipped: true };
+  const site = await store.getSite();
+  await store.saveSite({ business: { ...(site.business || {}), houseRules: HOUSE_RULES, guestRegulations: GUEST_REGULATIONS, policies: POLICIES } });
+  const pages = site.pages || {};
+  const legal = pages.legal || {};
+  await store.saveSite({
+    pages: { ...pages, legal: { ...legal, refund: { ...(legal.refund || {}), en: REFUND_PAGE.en, ar: REFUND_PAGE.ar, updatedAt: new Date().toISOString().slice(0, 10) } } },
+  });
+  await store.markDataPatchApplied(POLICIES_PATCH_ID, { houseRules: HOUSE_RULES.length, policies: POLICIES.length });
+  console.log(`[content] ${POLICIES_PATCH_ID}: house rules, policies and the refund policy page saved`);
+  return { id: POLICIES_PATCH_ID, applied: true };
+}
+
+module.exports = { applyContentPatch, applyContactNumbers, applySelectMinNights, applyPolicies, unitPatch, amenitiesOf, describe };

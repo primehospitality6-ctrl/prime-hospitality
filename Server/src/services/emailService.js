@@ -52,7 +52,8 @@ const COPY = {
     nightCount: (n) => `${n} night${n === 1 ? '' : 's'}`,
     late: 'Check-in is from 3:00 PM and check-out is by 12:00 PM. Any lateness might cause extra charges.',
     id: 'Please bring a valid national ID or passport for every adult guest.',
-    freeCancel: 'This rate includes free cancellation. To change or cancel, reply to this email.',
+    freeCancel: 'Free cancellation up to 7 days before arrival. Within 7 days of arrival, the 50% deposit is non-refundable, and a no-show is charged in full. To change or cancel, reply to this email.',
+    policies: 'Policies',
     nonRefund: 'This rate is non-refundable.',
     refundTitle: 'Refund policy',
     refundLink: 'Read the refund policy',
@@ -94,7 +95,8 @@ const COPY = {
     nightCount: (n) => (n === 1 ? 'ليلة واحدة' : `${n} ليالٍ`),
     late: 'تسجيل الوصول من 3:00 مساءً والمغادرة حتى 12:00 ظهرًا. أي تأخير قد يترتب عليه رسوم إضافية.',
     id: 'يرجى إحضار بطاقة رقم قومي سارية أو جواز سفر لكل نزيل بالغ.',
-    freeCancel: 'هذه التعرفة تشمل إلغاءً مجانيًا. للتعديل أو الإلغاء، يرجى الرد على هذه الرسالة.',
+    freeCancel: 'إلغاء مجاني حتى 7 أيام قبل الوصول. خلال 7 أيام من الوصول يكون العربون (50%) غير قابل للاسترداد، ويتم تحصيل المبلغ كاملًا في حالة عدم الحضور. للتعديل أو الإلغاء، يرجى الرد على هذه الرسالة.',
+    policies: 'السياسات',
     nonRefund: 'هذه التعرفة غير قابلة للاسترداد.',
     refundTitle: 'سياسة الاسترداد',
     refundLink: 'اقرأ سياسة الاسترداد',
@@ -328,6 +330,7 @@ function buildConfirmationHtml(booking, context) {
   const photo = context.image || '';
   const rules = context.houseRules || [];
   const regulations = context.guestRegulations || [];
+  const policies = context.policies || [];
   const refund = context.refundParagraphs || [];
   const cancelLine = plan && plan.refundable === false ? copy.nonRefund : copy.freeCancel;
 
@@ -401,6 +404,11 @@ function buildConfirmationHtml(booking, context) {
                   ? `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-top:12px;background:${MIST};"><tr><td style="padding:22px 20px;text-align:${align};">${sectionTitle(copy.regulations, align).replace('margin:32px 0 14px', 'margin:0 0 14px')}<table role="presentation" width="100%" cellspacing="0" cellpadding="0">${bulletList(regulations, align)}</table></td></tr></table>`
                   : ''
               }
+              ${
+                policies.length
+                  ? `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-top:12px;background:${MIST};"><tr><td style="padding:22px 20px;text-align:${align};">${sectionTitle(copy.policies, align).replace('margin:32px 0 14px', 'margin:0 0 14px')}<table role="presentation" width="100%" cellspacing="0" cellpadding="0">${bulletList(policies, align)}</table></td></tr></table>`
+                  : ''
+              }
               ${sectionTitle(copy.before, align)}
               <table role="presentation" width="100%" cellspacing="0" cellpadding="0">${bulletList([copy.late, copy.id, cancelLine], align)}</table>
               ${
@@ -453,6 +461,8 @@ function buildConfirmationText(booking, context) {
     '',
     context.houseRules?.length ? `${copy.houseRules}:` : '',
     ...(context.houseRules || []).map((rule) => `- ${rule}`),
+    context.policies?.length ? `${copy.policies}:` : '',
+    ...(context.policies || []).map((rule) => `- ${rule}`),
     context.guestRegulations?.length ? `${copy.regulations}:` : '',
     ...(context.guestRegulations || []).map((rule) => `- ${rule}`),
     '',
@@ -505,6 +515,7 @@ async function confirmationContext(booking) {
     propertyMapsUrl: compound?.mapsUrl || '',
     image: imageUrl(listing),
     houseRules: ruleLines(business.houseRules, locale, maxGuests),
+    policies: ruleLines(business.policies, locale, maxGuests),
     guestRegulations: ruleLines(business.guestRegulations, locale, maxGuests),
     refundParagraphs: plainParagraphs(refundSource),
     planRefundable: plan ? plan.refundable !== false : true,

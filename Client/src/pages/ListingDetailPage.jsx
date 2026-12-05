@@ -320,6 +320,7 @@ export default function ListingDetailPage() {
   const facilitiesHeading = ownFacilities.length ? t('listing.facilities') : t('listing.buildingFacilities');
   const houseRules = ruleTexts(site.business?.houseRules, locale, listing?.maxGuests);
   const guestRegulations = ruleTexts(site.business?.guestRegulations, locale, listing?.maxGuests);
+  const policies = ruleTexts(site.business?.policies, locale, listing?.maxGuests);
 
   const crumbs = useMemo(() => {
     if (!listing) return [];
@@ -558,6 +559,7 @@ export default function ListingDetailPage() {
                   : []),
                 ['#reviews', t('listing.reviews')],
                 ...(houseRules.length ? [['#rules', t('listing.houseRules')]] : []),
+                ...(policies.length ? [['#policies', t('listing.policies')]] : []),
               ].map(([href, label]) => (
                 <a
                   key={href}
@@ -701,6 +703,29 @@ export default function ListingDetailPage() {
                         <CheckRow>{rule}</CheckRow>
                       </li>
                     ))}
+                  </ul>
+                </section>
+              ) : null}
+
+              {policies.length ? (
+                <section id="policies" className="mb-12 scroll-mt-40 border-b border-prime-line pb-12">
+                  <h2 className="font-display text-[2rem] font-medium leading-tight text-prime-ink">
+                    {t('listing.policies')}
+                  </h2>
+                  <ul className="mt-5 space-y-3 p-0 text-sm">
+                    {policies.map((rule, i) => {
+                      // "Cancellation: free cancellation…" → the part before the colon reads as a heading
+                      const cut = rule.indexOf(':');
+                      const head = cut > 0 && cut < 28 ? rule.slice(0, cut) : '';
+                      return (
+                        <li key={i}>
+                          <CheckRow>
+                            {head ? <span className="font-semibold text-prime-ink">{head}:</span> : null}
+                            {head ? rule.slice(cut + 1) : rule}
+                          </CheckRow>
+                        </li>
+                      );
+                    })}
                   </ul>
                 </section>
               ) : null}

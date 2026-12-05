@@ -258,6 +258,13 @@ export default function AdminBusinessPage() {
               rules={draft.business.guestRegulations || []}
               onChange={(next) => set('guestRegulations', next)}
             />
+            <RulesCard
+              title="Policies"
+              description="Payment, cancellation, no-show, security deposit, housekeeping… Shown on every stay page and in the booking email. Start a line with a short label and a colon (e.g. 'Cancellation: …') to show it in bold."
+              emptyText="No policies — the section is hidden on stay pages."
+              rules={draft.business.policies || []}
+              onChange={(next) => set('policies', next)}
+            />
           </div>
           <Card title="Live on the site" className="h-fit">
             <dl className="space-y-3 text-sm">

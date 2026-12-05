@@ -390,6 +390,8 @@ const sanitizers = {
       linkedin: link(v.linkedin),
       houseRules: ruleList(v.houseRules),
       guestRegulations: ruleList(v.guestRegulations),
+      // Payment, cancellation, no-show, security deposit, housekeeping… shown on every stay page and in the booking email
+      policies: ruleList(v.policies),
     };
   },
 
