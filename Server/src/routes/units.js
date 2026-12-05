@@ -68,11 +68,22 @@ function listUnit(unit, offers = []) {
   };
 }
 
+/** Kwentra's adult/child combinations, limited to the website's guest limit for the unit. */
+function capOccupancies(rows, maxGuests) {
+  const list = normalizeOccupancies(rows);
+  const cap = Number(maxGuests) || 0;
+  if (!cap) return list;
+  const fitting = list.filter((o) => (Number(o.adults) || 0) + (Number(o.children) || 0) <= cap);
+  return fitting.length ? fitting : list.filter((o) => (Number(o.adults) || 0) <= cap);
+}
+
 function publicUnit(unit, offers = []) {
   const { unitNumbers: _n, kwentraSnapshot: _s, driveFolderUrl: _d, completeness: _c, live: _l, ...rest } = unit;
   // Kwentra's minimum stay for this unit's website rates (the brand minimum is applied on top).
   const minNights = Math.max(Number(unit.minNights) || 1, sync.kwentraMinNights(unit));
-  return { ...rest, minNights, currency: 'USD', offer: offerFor(unit, offers) };
+  // Guests may book only the combinations that fit the unit's guest limit.
+  const occupancies = capOccupancies(rest.occupancies, unit.maxGuests);
+  return { ...rest, occupancies, minNights, currency: 'USD', offer: offerFor(unit, offers) };
 }
 
 function matchesFilters(listing, params = {}) {
@@ -94,7 +105,7 @@ function matchesFilters(listing, params = {}) {
     return false;
   }
   if (guests) {
-    const cap = occupancyMax(listing.occupancies) || Number(listing.maxGuests) || 0;
+    const cap = Number(listing.maxGuests) || occupancyMax(listing.occupancies) || 0;
     if (cap < Number(guests)) return false;
   }
   if (beds) {
@@ -221,11 +232,12 @@ router.get(
     const item = await findUnit(req.params.slug);
     if (!item?.live) return res.status(404).json({ error: 'Listing not found' });
     const read = await sync.readOccupancy(item);
-    const occupancies = read.occupancies;
-    const maxGuests = occupancyMax(occupancies) || item.maxGuests || 2;
-    if (read.source === 'kwentra' && JSON.stringify(occupancies) !== JSON.stringify(normalizeOccupancies(item.occupancies))) {
-      updateUnit(item.id, { occupancies, maxGuests }).catch((err) => console.warn('[occupancy] save failed', err.message));
+    if (read.source === 'kwentra' && JSON.stringify(read.occupancies) !== JSON.stringify(normalizeOccupancies(item.occupancies))) {
+      updateUnit(item.id, { occupancies: read.occupancies }).catch((err) => console.warn('[occupancy] save failed', err.message));
     }
+    // The guest limit is the website's; Kwentra's combinations above it are not offered.
+    const maxGuests = Number(item.maxGuests) || occupancyMax(read.occupancies) || 2;
+    const occupancies = capOccupancies(read.occupancies, maxGuests);
     res.set('Cache-Control', 'no-store');
     res.json({ slug: item.slug, source: read.source, occupancies, maxGuests });
   })

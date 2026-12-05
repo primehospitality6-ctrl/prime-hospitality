@@ -1968,7 +1968,7 @@ const UNIT_PMS_FIELDS = [
 ];
 
 // Guest-facing copy stays on the website. Kwentra still supplies these when a unit is first created.
-const WEBSITE_COPY_FIELDS = ['title', 'description', 'bedrooms', 'bathrooms', 'areaSqm', 'bedType', 'amenities'];
+const WEBSITE_COPY_FIELDS = ['title', 'description', 'bedrooms', 'bathrooms', 'areaSqm', 'bedType', 'amenities', 'maxGuests'];
 const UNIT_SYNC_FIELDS = UNIT_PMS_FIELDS.filter((key) => !WEBSITE_COPY_FIELDS.includes(key));
 
 /**
@@ -2668,7 +2668,8 @@ async function discoverProperties(report, fail) {
 
     const patch = {};
     if (!found.kwentraTenantId) patch.kwentraTenantId = String(tenantId);
-    if (norm(found.name) !== norm(name)) patch.name = name;
+    // The website's property name is kept (staff rename properties in the admin); Kwentra names new ones.
+    if (!String(found.name || '').trim()) patch.name = name;
     if (!found.city && city) patch.city = city;
     if (!found.address && company.address) patch.address = company.address;
     if (!found.phone && company.phone) patch.phone = company.phone;
@@ -2888,7 +2889,7 @@ async function refreshRoomTypeOccupancies(onlyTenant = null) {
       if (!unit) continue;
       const patch = {};
       if (!same(unit.occupancies, normalized.occupancies)) patch.occupancies = normalized.occupancies;
-      if (normalized.maxGuests && Number(unit.maxGuests) !== Number(normalized.maxGuests)) patch.maxGuests = normalized.maxGuests;
+      // The guest limit is the website's (from the property sheets); Kwentra only supplies the combinations.
       if (!Object.keys(patch).length) continue;
       const saved = await updateUnit(unit.id, patch);
       if (saved) Object.assign(unit, saved);

@@ -36,10 +36,17 @@ function amenitiesOf(spec) {
   return list;
 }
 
+/** Bathrooms as the property team counts them: a guest half-bath is a bathroom. */
+const bathroomsOf = (spec) => spec.bathrooms + (spec.half ? 1 : 0);
+
 function bathPhrase(spec) {
-  const full = `${word(spec.bathrooms)} bathroom${spec.bathrooms === 1 ? '' : 's'}`;
-  return spec.half ? `${full} and a guest half bath` : full;
+  const n = bathroomsOf(spec);
+  const full = `${word(n)} bathroom${n === 1 ? '' : 's'}`;
+  return spec.half ? `${full}, including a guest bathroom` : full;
 }
+
+/** Guest limit from the sheets' "Max Adult": 2 per bedroom, 2 for a studio or room, unless the sheet says otherwise. */
+const guestsOf = (spec) => spec.guests || (spec.bedrooms > 0 ? spec.bedrooms * 2 : 2);
 
 function kitchenPhrase(spec) {
   const washer = spec.washer !== false;
@@ -99,8 +106,10 @@ function unitPatch(spec, property, propertyName) {
     title: spec.title,
     unitType: unitTypeOf(spec),
     bedrooms: spec.bedrooms,
-    bathrooms: spec.bathrooms,
+    bathrooms: bathroomsOf(spec),
+    maxGuests: guestsOf(spec),
     areaSqm: spec.areaSqm,
+    ...(spec.newSlug ? { slug: spec.newSlug } : {}),
     bedType: spec.bedType,
     amenities: amenitiesOf(spec),
     facilities: property.facilities || [],
@@ -131,6 +140,17 @@ async function applyContentPatch({ force = false } = {}) {
     const patch = { facilities: property.facilities || [] };
     if (property.address) patch.address = property.address;
     if (property.mapsUrl && !compound.mapsUrl) patch.mapsUrl = property.mapsUrl;
+    if (property.name) patch.name = property.name;
+    if (property.destinationId) patch.destinationId = property.destinationId;
+    if (property.city) patch.city = property.city;
+    if (property.image) patch.image = property.image;
+    // Photos that no longer show the property (e.g. a pool that is gone) leave every unit gallery.
+    if (property.removeImages?.length) {
+      for (const unit of units.filter((u) => u.compoundId === compoundId)) {
+        const kept = (unit.images || []).filter((src) => !property.removeImages.some((id) => String(src).includes(id)));
+        if (kept.length !== (unit.images || []).length) await store.updateUnit(unit.id, { images: kept }).catch(() => {});
+      }
+    }
     try {
       await store.updateCompound(compoundId, patch);
       report.properties += 1;
