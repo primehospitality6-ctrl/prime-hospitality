@@ -418,9 +418,12 @@ async function fillDrivePhotos(body, current = null) {
   if (!url || freshPhotos || (images.length && !folderChanged)) return null;
   try {
     const { listFolderImages } = require('../lib/googleDrive');
-    const urls = (await listFolderImages(url)).urls || [];
+    const { urls = [], removed = [] } = await listFolderImages(url);
     if (!urls.length) return 'The Google Drive folder has no photos (or is not shared publicly).';
     body.images = urls;
+    if (removed.length) {
+      return `${removed.length} damaged photo${removed.length === 1 ? ' was' : 's were'} left out: ${removed.map((r) => r.name).join(', ')}.`;
+    }
     return null;
   } catch (err) {
     return `Could not load photos from the Drive folder: ${err.message}`;

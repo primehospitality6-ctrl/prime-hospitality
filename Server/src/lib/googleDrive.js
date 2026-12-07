@@ -71,6 +71,64 @@ function normalizeImageUrls(value) {
   return value;
 }
 
+
+/** First bytes of a real image (JPEG, PNG, GIF, WebP, AVIF/HEIC, BMP). */
+function looksLikeImage(buf) {
+  if (!buf || buf.length < 64) return false;
+  const hex = buf.subarray(0, 12).toString('hex');
+  if (hex.startsWith('ffd8ff') || hex.startsWith('89504e47') || hex.startsWith('47494638') || hex.startsWith('424d')) return true;
+  if (hex.startsWith('52494646') && buf.subarray(8, 12).toString('ascii') === 'WEBP') return true;
+  return buf.subarray(4, 8).toString('ascii') === 'ftyp';
+}
+
+/**
+ * Ask Google for a small copy of the photo. A file Google cannot turn into an image (corrupted,
+ * empty, not really a photo) comes back as an error or as a page instead of an image.
+ * Returns a reason when the photo is broken, or null when it is fine. Network trouble or rate
+ * limiting is never treated as broken, so a slow connection does not empty a gallery.
+ */
+async function brokenReason(fileId, attempt = 1) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15000);
+  try {
+    const res = await fetch(toImageUrl(fileId, 200), { signal: controller.signal, redirect: 'follow' });
+    if (res.status === 429) return null;
+    // Google answers 500 for files it cannot turn into an image; ask twice so a passing hiccup does not drop a good photo
+    if (res.status >= 500 && attempt < 2) {
+      clearTimeout(timer);
+      await new Promise((r) => setTimeout(r, 1500));
+      return brokenReason(fileId, attempt + 1);
+    }
+    if (!res.ok) return `Google could not open it (${res.status})`;
+    const type = res.headers.get('content-type') || '';
+    if (!/^image//i.test(type)) return 'It is not a readable image';
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (!looksLikeImage(buf)) return 'The file is damaged';
+    return null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Split photos into readable ones and broken ones, checking a few at a time. */
+async function dropBrokenImages(images, concurrency = 6) {
+  const reasons = new Array(images.length).fill(null);
+  let next = 0;
+  async function worker() {
+    while (next < images.length) {
+      const i = next++;
+      reasons[i] = await brokenReason(images[i].id);
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(concurrency, images.length) }, worker));
+  return {
+    good: images.filter((_, i) => !reasons[i]),
+    removed: images.flatMap((img, i) => (reasons[i] ? [{ id: img.id, name: img.name, reason: reasons[i] }] : [])),
+  };
+}
+
 function getApiKey() {
   return String(process.env.GOOGLE_DRIVE_API_KEY || '').trim() || null;
 }
@@ -179,12 +237,23 @@ async function listFolderImages(folderUrlOrId) {
     files = await listViaEmbeddedView(folderId);
   }
 
-  const images = files.filter(isImageFile).map((f, i) => ({
+  const listed = files.filter(isImageFile).map((f, i) => ({
     id: f.id,
     name: f.name || `Photo ${i + 1}`,
     url: toImageUrl(f.id),
     thumbnail: toThumbnailUrl(f.id),
   }));
+
+  // Corrupted photos are left out automatically, so the gallery never shows a broken image
+  const { good: images, removed } = await dropBrokenImages(listed);
+
+  if (!images.length && removed.length) {
+    const err = new Error(
+      `All ${removed.length} photo${removed.length === 1 ? ' in that folder is' : 's in that folder are'} damaged or unreadable. Re-upload them to Drive and try again.`
+    );
+    err.status = 422;
+    throw err;
+  }
 
   if (!images.length) {
     const err = new Error(
@@ -203,6 +272,7 @@ async function listFolderImages(folderUrlOrId) {
     method,
     images,
     urls: images.map((i) => i.url),
+    removed,
   };
 }
 

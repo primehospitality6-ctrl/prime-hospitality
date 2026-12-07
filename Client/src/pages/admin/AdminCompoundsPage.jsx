@@ -84,6 +84,10 @@ function PropertyEditor({ open, property, destinations, unitCount, defaults, onC
       const data = await api.adminDriveFolderImages(url);
       const images = data.urls || (data.images || []).map((i) => i.url);
       if (!images.length) toast.error('The Google Drive folder has no photos (or is not shared publicly).');
+      const removed = data.removed || [];
+      if (removed.length) {
+        toast.error(`${removed.length} damaged photo${removed.length === 1 ? ' was' : 's were'} left out automatically: ${removed.map((r) => r.name).join(', ')}`);
+      }
       set({ driveFolderUrl: url, images });
     } catch (err) {
       toast.error(err.message || 'Could not load the Drive folder');

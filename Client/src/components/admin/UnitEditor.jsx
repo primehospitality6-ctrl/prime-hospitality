@@ -120,6 +120,7 @@ export default function UnitEditor({ open, unit, compounds, compoundGroups, defa
   const [form, setForm] = useState(() => formFromUnit(unit, defaults));
   const [busy, setBusy] = useState(false);
   const [driveBusy, setDriveBusy] = useState(false);
+  const [driveRemoved, setDriveRemoved] = useState([]);
   const [error, setError] = useState('');
   const [dragIndex, setDragIndex] = useState(null);
   const [overIndex, setOverIndex] = useState(null);
@@ -152,6 +153,7 @@ export default function UnitEditor({ open, unit, compounds, compoundGroups, defa
     if (open) {
       setForm(formFromUnit(unit, defaults));
       setError('');
+      setDriveRemoved([]);
     }
   }, [open, unit, defaults]);
 
@@ -179,9 +181,11 @@ export default function UnitEditor({ open, unit, compounds, compoundGroups, defa
     if (!url) return setError('Paste a Google Drive folder link first.');
     setDriveBusy(true);
     setError('');
+    setDriveRemoved([]);
     try {
       const data = await api.adminDriveFolderImages(url);
       set({ driveFolderUrl: url, images: data.urls || (data.images || []).map((i) => i.url) });
+      setDriveRemoved(data.removed || []);
     } catch (err) {
       setError(err.message || 'Could not load the Drive folder');
     } finally {
@@ -355,9 +359,15 @@ export default function UnitEditor({ open, unit, compounds, compoundGroups, defa
               onChange={(e) => set({ driveFolderUrl: e.target.value })}
             />
             <button type="button" className="prime-btn-outline" disabled={driveBusy} onClick={loadDriveFolder}>
-              {driveBusy ? 'Loading…' : 'Load photos'}
+              {driveBusy ? 'Checking photos…' : 'Load photos'}
             </button>
           </div>
+          {driveRemoved.length ? (
+            <p className="mt-2 border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+              {driveRemoved.length} damaged photo{driveRemoved.length === 1 ? ' was' : 's were'} left out automatically:{' '}
+              {driveRemoved.map((r) => r.name).join(', ')}. Re-upload {driveRemoved.length === 1 ? 'it' : 'them'} to Drive if you want {driveRemoved.length === 1 ? 'it' : 'them'} back.
+            </p>
+          ) : null}
           {form.images.length ? (
             <div className="mt-4 grid grid-cols-3 gap-2 sm:grid-cols-5">
               {form.images.map((src, i) => (
