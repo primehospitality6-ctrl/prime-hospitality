@@ -331,4 +331,20 @@ async function applyLegalMerge({ force = false } = {}) {
   return { id: LEGAL_MERGE_PATCH_ID, applied: true };
 }
 
-module.exports = { applyContentPatch, applyContactNumbers, applySelectMinNights, applyPolicies, applyLegalMerge, unitPatch, amenitiesOf, describe };
+/** Terms & Conditions rewritten as one clean page (2026-12-07): no repeated policies, proper headings and lists. */
+const TERMS_PATCH_ID = 'terms-clean-2026-12-07';
+
+async function applyTermsPage({ force = false } = {}) {
+  if (!force && (await alreadyApplied(TERMS_PATCH_ID))) return { id: TERMS_PATCH_ID, skipped: true };
+  const TERMS = require('../data/termsPage');
+  const site = await store.getSite();
+  const pages = site.pages || {};
+  const legal = pages.legal || {};
+  const terms = { ...(legal.terms || {}), en: TERMS.en, ar: TERMS.ar, updatedAt: new Date().toISOString().slice(0, 10) };
+  await store.saveSite({ pages: { ...pages, legal: { ...legal, terms } } });
+  await store.markDataPatchApplied(TERMS_PATCH_ID, { en: TERMS.en.length, ar: TERMS.ar.length });
+  console.log(`[content] ${TERMS_PATCH_ID}: Terms & Conditions page rewritten`);
+  return { id: TERMS_PATCH_ID, applied: true };
+}
+
+module.exports = { applyContentPatch, applyContactNumbers, applySelectMinNights, applyPolicies, applyLegalMerge, applyTermsPage, unitPatch, amenitiesOf, describe };

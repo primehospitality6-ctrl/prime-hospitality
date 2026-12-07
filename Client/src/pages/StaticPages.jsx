@@ -32,32 +32,60 @@ export function StaticPage({ title, eyebrow, lede, image, children }) {
 }
 
 /** Plain-text policy body: blank line = new paragraph, "## " = heading, "- " = bullet list */
+/** "Label: text" → bold label, as on the stay pages' policies. */
+function LabelledLine({ text }) {
+  const m = /^([^:：]{2,40})[:：]\s+(.+)$/.exec(text);
+  if (!m) return text;
+  return (
+    <>
+      <strong className="font-semibold text-prime-ink">{m[1]}:</strong> {m[2]}
+    </>
+  );
+}
+
+/**
+ * Plain text → headings ("## "), bullet lists ("- ") and paragraphs. A heading is always its own line,
+ * even when the text under it follows without a blank line.
+ */
 function RichText({ text }) {
-  const blocks = String(text || '')
-    .split(/\n{2,}/)
-    .map((b) => b.trim())
-    .filter(Boolean);
+  const blocks = [];
+  for (const raw of String(text || '').replace(/\r\n/g, '\n').split(/\n{2,}/)) {
+    let lines = raw.split('\n').map((l) => l.trim()).filter(Boolean);
+    while (lines.length) {
+      if (lines[0].startsWith('## ') || lines[0].startsWith('# ')) {
+        blocks.push({ type: 'h', text: lines[0].replace(/^#+\s+/, '') });
+        lines = lines.slice(1);
+        continue;
+      }
+      const next = lines.findIndex((l, j) => j > 0 && /^#{1,2}\s/.test(l));
+      const chunk = next === -1 ? lines : lines.slice(0, next);
+      lines = next === -1 ? [] : lines.slice(next);
+      if (chunk.every((l) => l.startsWith('- '))) blocks.push({ type: 'ul', items: chunk.map((l) => l.slice(2)) });
+      else chunk.forEach((l) => blocks.push({ type: 'p', text: l }));
+    }
+  }
   return blocks.map((block, i) => {
-    if (block.startsWith('## ')) {
+    if (block.type === 'h') {
       return (
         <h2 key={i} className="pt-4 font-display text-[1.7rem] font-medium leading-snug text-prime-ink">
-          {block.slice(3)}
+          {block.text}
         </h2>
       );
     }
-    const lines = block.split('\n');
-    if (lines.every((l) => l.trim().startsWith('- '))) {
+    if (block.type === 'ul') {
       return (
         <ul key={i} className="list-disc space-y-2 ps-6">
-          {lines.map((l, j) => (
-            <li key={j}>{l.trim().slice(2)}</li>
+          {block.items.map((l, j) => (
+            <li key={j}>
+              <LabelledLine text={l} />
+            </li>
           ))}
         </ul>
       );
     }
     return (
-      <p key={i} className="whitespace-pre-line">
-        {block}
+      <p key={i}>
+        <LabelledLine text={block.text} />
       </p>
     );
   });

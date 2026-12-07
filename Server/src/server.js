@@ -33,7 +33,9 @@ bootApp()
             .catch((err) => console.warn('[content] policies failed:', err.message))
             // After the policies, so the refund page exists before it is merged into the terms
             .then(() => require('./services/contentPatch').applyLegalMerge())
-            .catch((err) => console.warn('[content] legal merge failed:', err.message));
+            .catch((err) => console.warn('[content] legal merge failed:', err.message))
+            .then(() => require('./services/contentPatch').applyTermsPage())
+            .catch((err) => console.warn('[content] terms page failed:', err.message));
           sync.startAutoSync();
           // Paid bookings that did not reach Kwentra are retried every few minutes for two hours.
           require('./services/bookingRecovery').start();
