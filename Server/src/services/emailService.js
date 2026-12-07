@@ -620,8 +620,45 @@ async function sendStaffAlert(booking, { issue = '', resolved = false, attempts 
   return { sent: true };
 }
 
+/** Owners' "add my unit" requests (Become a host page) go to the partnerships inbox. */
+const OWNER_REQUEST_TO = 'k.elsayyad@byprimehospitality.com';
+
+async function sendOwnerRequest(request) {
+  const transport = isConfigured() ? getTransporter() : null;
+  const to = String(process.env.OWNER_REQUEST_EMAIL || OWNER_REQUEST_TO).trim();
+  if (!transport || !to || !request) return { sent: false, reason: 'not_configured' };
+  const from = env('SMTP_FROM', 'MAIL_FROM') || env('SMTP_USER', 'MAIL_USER');
+  const rows = [
+    ['Name', request.name],
+    ['Email', request.email],
+    ['Phone', request.phone],
+    ['Unit location', request.location],
+    ['Details', request.details],
+    ['Received', new Date(request.createdAt || Date.now()).toLocaleString('en-GB', { timeZone: 'Africa/Cairo' }) + ' (Cairo)'],
+  ].filter(([, v]) => v != null && String(v).trim() !== '');
+  const subject = `New owner request: ${request.name}${request.location ? ` — ${request.location}` : ''}`;
+  const intro = 'An owner asked to list their unit with Prime Hospitality from the website. Reply to this email to answer them directly.';
+  const text = `${intro}\n\n${rows.map(([k, v]) => `${k}: ${v}`).join('\n')}\n`;
+  const html = `<div style="font-family:Arial,sans-serif;font-size:14px;color:#231F20;max-width:640px">
+<p style="font-size:16px;font-weight:bold;color:#8C704D">${escapeHtml(subject)}</p>
+<p>${escapeHtml(intro)}</p>
+<table cellpadding="6" style="border-collapse:collapse;width:100%">${rows
+    .map(([k, v]) => `<tr><td style="border-bottom:1px solid #eee;color:#6D6E71;width:140px;vertical-align:top">${escapeHtml(k)}</td><td style="border-bottom:1px solid #eee;white-space:pre-line">${escapeHtml(String(v))}</td></tr>`)
+    .join('')}</table></div>`;
+  await transport.sendMail({
+    from: `"Prime Hospitality website" <${from}>`,
+    to,
+    replyTo: request.email ? `"${String(request.name || '').replace(/["<>]/g, '')}" <${request.email}>` : undefined,
+    subject,
+    text,
+    html,
+  });
+  return { sent: true };
+}
+
 module.exports = {
   isConfigured,
+  sendOwnerRequest,
   warm,
   sendBookingConfirmation,
   sendStaffAlert,
