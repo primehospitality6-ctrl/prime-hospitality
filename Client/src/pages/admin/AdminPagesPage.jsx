@@ -40,8 +40,6 @@ const HERO_PAGES = [
   { key: 'owners', path: 'owners', label: 'List your property', href: '/owners', fields: [['heroImage', 'Hero photo', '16:9 or wider']] },
   { key: 'careers', path: 'careers', label: 'Careers', href: '/careers', fields: [['heroImage', 'Hero photo', '16:9 or wider']] },
   { key: 'legal.terms', path: ['legal', 'terms'], label: 'Terms', href: '/terms', fields: [['heroImage', 'Hero photo', '16:9 or wider']] },
-  { key: 'legal.privacy', path: ['legal', 'privacy'], label: 'Privacy', href: '/privacy', fields: [['heroImage', 'Hero photo', '16:9 or wider']] },
-  { key: 'legal.refund', path: ['legal', 'refund'], label: 'Refund policy', href: '/refund-policy', fields: [['heroImage', 'Hero photo', '16:9 or wider']] },
 ];
 
 function pageValue(pages, path) {
@@ -305,8 +303,6 @@ function CareersEditor({ value, onChange }) {
 
 const LEGAL = [
   ['terms', 'Terms & Conditions', '/terms'],
-  ['privacy', 'Privacy Policy', '/privacy'],
-  ['refund', 'Refund Policy', '/refund-policy'],
 ];
 
 function LegalEditor({ value, onChange, previewSite }) {

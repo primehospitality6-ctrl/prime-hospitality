@@ -59,7 +59,7 @@ const SUGGESTED_FAQS = [
   },
   {
     q: 'Can I cancel or change my booking?',
-    a: 'Yes. The cancellation terms are shown before you pay and in your confirmation email. See our Refund Policy for the details.',
+    a: 'Yes. The cancellation terms are shown before you pay and in your confirmation email. See our Terms & Conditions for the details.',
     qAr: 'هل يمكنني إلغاء الحجز أو تعديله؟',
     aAr: 'نعم. تظهر شروط الإلغاء قبل الدفع وفي رسالة التأكيد. راجع سياسة الاسترداد لمعرفة التفاصيل.',
   },

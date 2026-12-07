@@ -35,8 +35,6 @@ const PAGE_KEY_GROUPS = {
   '': ['home'],
   compounds: ['properties'],
   terms: ['legal'],
-  privacy: ['legal'],
-  'refund-policy': ['legal'],
   search: ['search', 'filters'],
   listings: ['listing', 'booking', 'bm'],
 };

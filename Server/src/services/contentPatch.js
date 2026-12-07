@@ -300,4 +300,35 @@ async function applyPolicies({ force = false } = {}) {
   return { id: POLICIES_PATCH_ID, applied: true };
 }
 
-module.exports = { applyContentPatch, applyContactNumbers, applySelectMinNights, applyPolicies, unitPatch, amenitiesOf, describe };
+/**
+ * One legal page (2026-12-07): the Refund Policy is merged into Terms & Conditions and the Privacy
+ * and Refund pages are removed from the site. The refund text is kept as a section of the terms.
+ */
+const LEGAL_MERGE_PATCH_ID = 'legal-merge-2026-12-07';
+
+async function applyLegalMerge({ force = false } = {}) {
+  if (!force && (await alreadyApplied(LEGAL_MERGE_PATCH_ID))) return { id: LEGAL_MERGE_PATCH_ID, skipped: true };
+  const site = await store.getSite();
+  const pages = site.pages || {};
+  const legal = pages.legal || {};
+  const terms = legal.terms || {};
+  const refund = legal.refund || {};
+  const merge = (lang, heading) => {
+    const own = String(terms[lang] || '').trim();
+    const extra = String(refund[lang] || REFUND_PAGE[lang] || '').trim();
+    if (!extra || own.includes(extra)) return own;
+    return own ? `${own}\n\n${heading}\n\n${extra}` : extra;
+  };
+  const merged = {
+    ...terms,
+    en: merge('en', '## Refund & cancellation policy'),
+    ar: merge('ar', '## سياسة الإلغاء والاسترداد'),
+    updatedAt: new Date().toISOString().slice(0, 10),
+  };
+  await store.saveSite({ pages: { ...pages, legal: { ...legal, terms: merged } } });
+  await store.markDataPatchApplied(LEGAL_MERGE_PATCH_ID, { termsChars: merged.en.length });
+  console.log(`[content] ${LEGAL_MERGE_PATCH_ID}: refund policy merged into Terms & Conditions`);
+  return { id: LEGAL_MERGE_PATCH_ID, applied: true };
+}
+
+module.exports = { applyContentPatch, applyContactNumbers, applySelectMinNights, applyPolicies, applyLegalMerge, unitPatch, amenitiesOf, describe };

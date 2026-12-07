@@ -56,7 +56,7 @@ const COPY = {
     policies: 'Policies',
     nonRefund: 'This rate is non-refundable.',
     refundTitle: 'Refund policy',
-    refundLink: 'Read the refund policy',
+    refundLink: 'Read the terms & refund policy',
     viewStay: 'View your stay',
     directions: 'Directions',
     address: 'Address',
@@ -99,7 +99,7 @@ const COPY = {
     policies: 'السياسات',
     nonRefund: 'هذه التعرفة غير قابلة للاسترداد.',
     refundTitle: 'سياسة الاسترداد',
-    refundLink: 'اقرأ سياسة الاسترداد',
+    refundLink: 'اقرأ الشروط وسياسة الاسترداد',
     viewStay: 'عرض الإقامة',
     directions: 'الاتجاهات',
     address: 'العنوان',
@@ -326,7 +326,7 @@ function buildConfirmationHtml(booking, context) {
   const phone = business.phoneDisplay || business.phone || '';
   const supportEmail = business.email || 'hello@primehospitality.com';
   const listingHref = booking.slug ? `${siteUrl()}/listings/${encodeURIComponent(booking.slug)}` : '';
-  const refundHref = `${siteUrl()}/refund-policy`;
+  const refundHref = `${siteUrl()}/terms`;
   const photo = context.image || '';
   const rules = context.houseRules || [];
   const regulations = context.guestRegulations || [];
@@ -471,7 +471,7 @@ function buildConfirmationText(booking, context) {
     context.planRefundable === false ? copy.nonRefund : copy.freeCancel,
     ...(context.refundParagraphs || []),
     '',
-    `${copy.refundLink}: ${siteUrl()}/refund-policy`,
+    `${copy.refundLink}: ${siteUrl()}/terms`,
     '— Prime Hospitality',
   ];
   return lines.filter((line) => line !== '').join('\n');

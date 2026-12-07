@@ -14,8 +14,6 @@ export const SEO_ROUTES = {
   '/owners': 'owners',
   '/careers': 'careers',
   '/terms': 'terms',
-  '/privacy': 'privacy',
-  '/refund-policy': 'refund',
 };
 
 export const SEO_DEFAULT_TITLES = {
@@ -28,8 +26,6 @@ export const SEO_DEFAULT_TITLES = {
   owners: 'Become a Partner',
   careers: 'Careers',
   terms: 'Terms & Conditions',
-  privacy: 'Privacy Policy',
-  refund: 'Refund Policy',
 };
 
 /** What Google shows under each page when the admin has not written one (Marketing › SEO). */
@@ -42,9 +38,7 @@ export const SEO_DEFAULT_DESCRIPTIONS = {
   contact: 'Contact Prime Hospitality on WhatsApp, by phone or by email to book a stay or ask a question.',
   owners: 'Partner with Prime Hospitality: we manage bookings, guests and housekeeping for your property.',
   careers: 'Join the Prime Hospitality team and help us host guests across Egypt.',
-  terms: 'Terms and conditions for booking a stay with Prime Hospitality.',
-  privacy: 'How Prime Hospitality collects, uses and protects your personal data.',
-  refund: 'Cancellation and refund policy for stays booked with Prime Hospitality.',
+  terms: 'Terms and conditions, cancellation and refund policy for stays booked with Prime Hospitality.',
 };
 
 function setMeta(attr, key, content) {

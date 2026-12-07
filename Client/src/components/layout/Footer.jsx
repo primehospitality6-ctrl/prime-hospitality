@@ -23,7 +23,6 @@ const COLS = [
       { key: 'footer.faq', to: '/faq' },
       { key: 'footer.contact', to: '/contact' },
       { key: 'footer.wishlist', to: '/wishlist' },
-      { key: 'footer.refund', to: '/refund-policy' },
     ],
   },
   {
@@ -31,7 +30,6 @@ const COLS = [
     links: [
       { key: 'footer.listProperty', to: '/owners' },
       { key: 'footer.terms', to: '/terms' },
-      { key: 'footer.privacy', to: '/privacy' },
     ],
   },
 ];

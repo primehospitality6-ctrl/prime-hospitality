@@ -34,16 +34,6 @@ const TermsPage = lazy(() =>
     default: () => <m.LegalPage kind="terms" />,
   }))
 );
-const PrivacyPage = lazy(() =>
-  import('./pages/StaticPages').then((m) => ({
-    default: () => <m.LegalPage kind="privacy" />,
-  }))
-);
-const RefundPage = lazy(() =>
-  import('./pages/StaticPages').then((m) => ({
-    default: () => <m.LegalPage kind="refund-policy" />,
-  }))
-);
 const ContactPage = lazy(() => import('./pages/ContactPage'));
 const BecomeAHostPage = lazy(() => import('./pages/BecomeAHostPage'));
 
@@ -96,8 +86,9 @@ export default function App() {
                   <Route path="/owners" element={<BecomeAHostPage />} />
                   <Route path="/host-onboarding" element={<BecomeAHostPage />} />
                   <Route path="/terms" element={<TermsPage />} />
-                  <Route path="/privacy" element={<PrivacyPage />} />
-                  <Route path="/refund-policy" element={<RefundPage />} />
+                  {/* One legal page: the refund policy is part of the terms; the privacy page was removed */}
+                  <Route path="/privacy" element={<Navigate to="/terms" replace />} />
+                  <Route path="/refund-policy" element={<Navigate to="/terms" replace />} />
 
                   <Route path="/admin/login" element={<AdminLoginPage />} />
                   <Route path="/admin" element={<AdminGuard />}>

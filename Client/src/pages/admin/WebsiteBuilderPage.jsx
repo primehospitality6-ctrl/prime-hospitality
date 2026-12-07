@@ -43,8 +43,6 @@ const TEXT_PAGES = {
   search: { label: 'Stays (search)', path: '/search' },
   wishlist: { label: 'Wishlist', path: '/wishlist' },
   terms: { label: 'Terms', path: '/terms' },
-  privacy: { label: 'Privacy', path: '/privacy' },
-  refund: { label: 'Refund policy', path: '/refund-policy' },
 };
 const ALL_PAGES = { ...Object.fromEntries(Object.entries(PAGES).map(([id, p]) => [id, { label: p.label, path: p.path }])), ...TEXT_PAGES };
 const pageForPath = (path) => Object.entries(ALL_PAGES).find(([, p]) => p.path === path)?.[0] || '';
