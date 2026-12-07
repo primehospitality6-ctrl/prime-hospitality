@@ -271,7 +271,7 @@ export default function Header({ overHero = false, heroTone = 'theme' }) {
               type="button"
               onClick={toggleLocale}
               translate="no"
-              className="hidden p-2 text-[11px] font-semibold uppercase tracking-[0.18em] opacity-75 transition-opacity hover:opacity-100 md:inline-flex"
+              className="inline-flex min-h-[44px] items-center px-1.5 text-[11px] font-semibold uppercase tracking-[0.18em] opacity-75 transition-opacity hover:opacity-100 sm:p-2"
               aria-label={t('a11y.switchLanguage')}
             >
               {locale === 'en' ? 'عربي' : 'EN'}
