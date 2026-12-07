@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <!-- Google Tag Manager (Google Ads). Not loaded on the admin pages, so staff visits don't count as ad traffic. -->
+    <!-- Google Tag Manager: GTM-THD4FZTX (Google Ads) and GTM-KTHRZTJ8 (Google tags). Not loaded on the admin pages, so staff visits don't count. -->
     <script>
       window.dataLayer = window.dataLayer || [];
       function gtag() {
@@ -19,6 +19,13 @@
           j.src = 'https://www.googletagmanager.com/gtm.js?id=' + i + dl;
           f.parentNode.insertBefore(j, f);
         })(window, document, 'script', 'dataLayer', 'GTM-THD4FZTX');
+        ['GTM-KTHRZTJ8'].forEach(function (id) {
+          var f = document.getElementsByTagName('script')[0],
+            j = document.createElement('script');
+          j.async = true;
+          j.src = 'https://www.googletagmanager.com/gtm.js?id=' + id;
+          f.parentNode.insertBefore(j, f);
+        });
         gtag('js', new Date());
       }
     </script>
@@ -94,6 +101,7 @@
   <body>
     <!-- Google Tag Manager (noscript) -->
     <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-THD4FZTX" height="0" width="0" style="display: none; visibility: hidden"></iframe></noscript>
+    <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-KTHRZTJ8" height="0" width="0" style="display: none; visibility: hidden"></iframe></noscript>
     <div id="root"></div>
     <noscript>Prime Hospitality needs JavaScript to show available stays.</noscript>
     <script type="module" src="/src/main.jsx"></script>
