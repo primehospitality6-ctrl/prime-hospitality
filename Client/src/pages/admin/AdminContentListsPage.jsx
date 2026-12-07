@@ -24,6 +24,7 @@ const INFO = {
     text: 'Questions and answers on the FAQ page. Arabic visitors see the Arabic version when both the question and answer are filled.',
     path: '/faq',
     add: 'Add question',
+    addNew: 'Add a new question',
   },
   trustPoints: {
     title: 'Homepage · Why Prime',
@@ -31,6 +32,7 @@ const INFO = {
     path: '/',
     focus: 'home-trust',
     add: 'Add point',
+    addNew: 'Add a new point',
   },
   partners: {
     title: 'Homepage · Partner logos',
@@ -38,6 +40,7 @@ const INFO = {
     path: '/',
     focus: 'home-partners',
     add: 'Add logo',
+    addNew: 'Add a new logo',
   },
 };
 

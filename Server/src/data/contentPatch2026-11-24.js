@@ -11,7 +11,9 @@
 // v2 (2026-12-05): re-applies everything with the property team's corrections: guest limits from the
 // sheets' "Max Adult", a guest half-bath counted as a bathroom, housekeeping with an extra fee, names,
 // destinations, Zamalek Central's 8 room types, Eastown's new room types (no owner initials).
-const PATCH_ID = 'unit-content-2026-12-05';
+// v3 (2026-12-07): re-applied so the guest limits stick (the old server briefly overwrote them while the
+// new one started), plus the second round of corrections (Lotus / Arkadia names, balconies).
+const PATCH_ID = 'unit-content-2026-12-07';
 
 const search = (q) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`;
 
@@ -42,7 +44,7 @@ const PROPERTIES = {
   'prime-residence-sheikh-zayed': { where: 'Sheikh Zayed', near: 'in the residential heart of Sheikh Zayed, District 5', address: 'Building No.19, Al Mogawra 2, District 5, Sheikh Zayed', mapsUrl: search('Prime Residence Sheikh Zayed, Al Mogawra 2, District 5, Sheikh Zayed'), facilities: [F.reception, F.security, F.parking, F.wifi, F.elevator, F.housekeeping] },
   'prime-residence-zayed-heights': { where: 'Sheikh Zayed', near: 'in Zayed Heights, facing Spinneys hypermarket at El Bostan Square', address: 'Building No. 87 B, Gate 2, Zayed Heights Compound, in front of Spinneys, El Bostan Square, Sheikh Zayed', facilities: [F.reception, F.security, F.parking, F.wifi, F.elevator, F.smartLock, F.intercom, F.housekeeping] },
   'prime-hospitality': { where: 'New Cairo', near: 'beside Point 90 Mall and minutes from the AUC', address: '176 Al Sharq El Taameen Buildings, in front of Al Zohour Club Gate 10, beside Point 90 Mall, New Cairo', facilities: [F.reception, F.security, F.parking, F.gym, F.wifi, F.elevator, F.laundry, F.housekeeping] },
-  'prime-select-arkadia': { where: 'Downtown Cairo', near: 'in Arkadia Mall on the Nile Corniche, beside the Fairmont Nile City', address: 'Building C, Arkadia Mall, Corniche El Nil, beside Fairmont Nile City Hotel, Cairo', mapsUrl: search('Arkadia Mall, Corniche El Nil, Cairo'), facilities: [F.security, F.paidParking, F.wifi, F.elevator, F.housekeeping] },
+  'prime-select-arkadia': { name: 'Prime Residence Arkadia', where: 'Downtown Cairo', near: 'in Arkadia Mall on the Nile Corniche, beside the Fairmont Nile City', address: 'Building C, Arkadia Mall, Corniche El Nil, beside Fairmont Nile City Hotel, Cairo', mapsUrl: search('Arkadia Mall, Corniche El Nil, Cairo'), facilities: [F.security, F.paidParking, F.wifi, F.elevator, F.housekeeping] },
   'prime-residence-heliopolis': { where: 'Heliopolis', near: 'on Al Thawra Street in the heart of Heliopolis', address: '58 Al Thawra St., beside Palestine Hospital, Heliopolis, Cairo', mapsUrl: search('Prime Residence Heliopolis, 58 Al Thawra Street, Heliopolis'), facilities: [F.wifi, F.elevator, F.housekeeping] },
   'prime-residence-kattameya': { where: 'Kattameya', near: 'inside Stone Residence compound with access to its swimming pools', address: 'Building No.148, Stone Residence Compound, Kattameya, Cairo', mapsUrl: search('Stone Residence Compound, Kattameya'), facilities: [F.reception, F.security, F.parking, F.wifi, F.pool, F.elevator, F.housekeeping] },
   'prime-residence-kattameya-golf': { where: 'Kattameya', near: 'in West Golf, in front of Kattameya Golf Gate 3', address: 'Building No. 17, Street 21, West Golf, in front of Gate 3, Kattameya Golf, New Cairo', facilities: [F.reception, F.security, F.parking, F.wifi, F.elevator, F.smartLock, F.housekeeping] },
@@ -55,7 +57,7 @@ const PROPERTIES = {
   'prime-select-lake-view': { where: 'New Cairo', near: 'inside Lake View compound in the 5th Settlement', address: 'Lake View Compound, 5th Settlement, New Cairo', mapsUrl: 'https://maps.app.goo.gl/KNninxReUrUnVrgW8', facilities: [F.security, F.parking, F.wifi, F.housekeeping] },
   'the-village-gate': { where: 'New Cairo', near: 'in Village Gate compound on South 90th Street', address: 'Village Gate Compound, South 90th Street, beside Faisal Islamic Bank, 5th Settlement, New Cairo', mapsUrl: 'https://maps.app.goo.gl/wBFf8Wn2s92uPT829', facilities: [F.security, F.parking, F.wifi, F.housekeeping] },
   'prime-select-90-avenue': { where: 'New Cairo', near: 'in 90 Avenue compound beside the AUC', address: '90 Avenue Compound, beside AUC, South 90th Street, 5th Settlement, New Cairo', mapsUrl: 'https://maps.app.goo.gl/W5QUn36a4CVR5htf9', facilities: [F.security, F.parking, F.wifi, F.housekeeping] },
-  'al-manzel-lotus-new-cairo': { where: 'New Cairo', near: 'in Northern Lotus, 5th Settlement', address: 'Building No.24, Northern Lotus, 5th Settlement, New Cairo', mapsUrl: 'https://maps.app.goo.gl/3aVTPvZd4ZusnGJK9', facilities: [F.doorman, F.parking, F.wifi, F.housekeeping] },
+  'al-manzel-lotus-new-cairo': { name: 'Prime Select Lotus New Cairo', where: 'New Cairo', near: 'in Northern Lotus, 5th Settlement', address: 'Building No.24, Northern Lotus, 5th Settlement, New Cairo', mapsUrl: 'https://maps.app.goo.gl/3aVTPvZd4ZusnGJK9', facilities: [F.doorman, F.parking, F.wifi, F.housekeeping] },
   'prime-select-galleria-moon-valley': { where: 'New Cairo', near: 'in Galleria Moon Valley compound, with swimming pool access', address: 'Galleria Moon Valley Compound, 5th Settlement, New Cairo', mapsUrl: 'https://maps.app.goo.gl/wNenN6RgCeyzUnJ18', facilities: [F.security, F.parking, F.pool, F.wifi, F.housekeeping] },
   'prime-select-eastown-sodic': { where: 'New Cairo', near: 'in Sodic Eastown beside the AUC', address: 'Eastown Sodic Compound, beside AUC, South 90th Street, 5th Settlement, New Cairo', mapsUrl: 'https://maps.app.goo.gl/QfhxH7ep9GAWzody7', facilities: [F.security, F.parking, F.wifi, F.housekeeping] },
   'marvel-city-new-cairo': { where: 'New Cairo', near: 'in Marvel City beside The Spot and Midtown malls, with free pool access', address: 'Marvel City Compound, beside The Spot Mall and Midtown Mall, 5th Settlement, New Cairo', mapsUrl: 'https://maps.app.goo.gl/guSi2Csrkfmezz7EA', facilities: [F.security, F.parking, F.pool, F.wifi, F.housekeeping] },
@@ -95,17 +97,17 @@ const UNITS = [
   // Prime Residence Zayed Hills
   u('prime-residence-zayed-hills-standard-studio', 'Standard Studio', 0, 1, 35, 'Queen Size Bed', 'a queen bed'),
   u('prime-residence-zayed-hills-superior-studio', 'Superior Studio', 0, 1, 35, 'Queen Size Bed', 'a queen bed and a sofa'),
-  u('prime-residence-zayed-hills-deluxe-studio', 'Deluxe Studio', 0, 1, 37, 'Queen Size Bed', 'a queen bed and a sofa'),
+  u('prime-residence-zayed-hills-deluxe-studio', 'Deluxe Studio with Balcony, King Bed', 0, 1, 37, 'King Size Bed', 'a king bed and a sofa', { features: ['Balcony'] }),
   u('prime-residence-zayed-hills-deluxe-studio-twin-beds', 'Deluxe Studio, Twin Beds', 0, 1, 38, 'Twin Beds', 'twin beds and a sofa'),
   u('prime-residence-zayed-hills-standard-one-bedroom', 'Standard One Bedroom Apartment', 1, 1, 46, 'Queen Size Bed', 'a queen bedroom and a living area with sofa'),
   u('prime-residence-zayed-hills-standard-one-bedroom-twin-beds', 'Standard One Bedroom Apartment, Twin Beds', 1, 1, 48, 'Twin Beds', 'a twin bedroom and a living area with sofa'),
-  u('prime-residence-zayed-hills-superior-one-bedroom', 'Superior One Bedroom Apartment', 1, 1, 52, 'Queen Size Bed', 'a queen bedroom and a living area with sofa'),
+  u('prime-residence-zayed-hills-superior-one-bedroom', 'Superior One Bedroom Apartment with Balcony', 1, 1, 52, 'Queen Size Bed', 'a queen bedroom and a living area with sofa', { features: ['Balcony'] }),
 
   // Prime Residence Sheikh Zayed
   u('prime-residence-sheikh-zayed-studio-standard', 'Standard Studio', 0, 1, 40, 'King Size Bed', 'a king bed'),
   u('prime-residence-sheikh-zayed-studio-superior', 'Superior Studio', 0, 1, 50, 'King Size Bed', 'a king bed'),
   u('prime-residence-sheikh-zayed-1-bedroom-standard', 'Standard One Bedroom Apartment', 1, 1, 65, 'King Size Bed', 'a king bedroom and a living area with sofa'),
-  u('prime-residence-sheikh-zayed-1-bedroom-superior-king-bed', 'Superior One Bedroom Apartment with Terrace, King Bed', 1, 1, 75, 'King Size Bed', 'a king bedroom and a living area with sofa', { features: ['Terrace'] }),
+  u('prime-residence-sheikh-zayed-1-bedroom-superior-king-bed', 'Superior One Bedroom Apartment with Balcony, King Bed', 1, 1, 75, 'King Size Bed', 'a king bedroom and a living area with sofa', { features: ['Balcony'] }),
   u('prime-residence-sheikh-zayed-1-bedroom-superior-twin-bed', 'Superior One Bedroom Apartment with Balcony, Twin Beds', 1, 1, 75, 'Twin Beds', 'a twin bedroom and a living area with sofa', { features: ['Balcony'] }),
 
   // Prime Residence Zayed Heights
@@ -166,7 +168,7 @@ const UNITS = [
   u('prime-residence-point-90-studio-standard', 'Standard Studio', 0, 1, 45, 'Queen Size Bed', 'a queen bed and an L-shaped sofa'),
   u('prime-residence-point-90-studio-superior', 'Superior Studio with Balcony', 0, 1, 50, 'Queen Size Bed', 'a queen bed and an L-shaped sofa', { features: ['Balcony'] }),
   u('prime-residence-point-90-one-bedroom-standard', 'Standard One Bedroom Apartment', 1, 1, 70, 'Queen Size Bed', 'a queen bedroom and a living area with L-shaped sofa'),
-  u('prime-residence-point-90-one-bedroom-superior', 'Superior One Bedroom Apartment with Balcony', 1, 1, 80, 'Twin Beds', 'a twin bedroom and a living area with L-shaped sofa', { features: ['Balcony'] }),
+  u('prime-residence-point-90-one-bedroom-superior', 'Superior One Bedroom Apartment with Two Balconies', 1, 1, 80, 'Twin Beds', 'a twin bedroom with its own balcony and a living area with L-shaped sofa and a second balcony', { features: ['Balcony'] }),
   u('prime-residence-point-90-two-bedrooms', 'Two Bedroom Apartment', 2, 2, 100, 'Queen & Twin Beds', 'a queen bedroom, a twin bedroom and a living area', { predicted: ['bedType'] }),
 
   // Prime Residence New Alamein

@@ -105,19 +105,27 @@ function NumbersCard({ title, description, addLabel, emptyText, items, withDispl
       ) : (
         <p className="text-sm text-prime-muted">{emptyText}</p>
       )}
+      <button
+        type="button"
+        onClick={addRule}
+        className="mt-3 flex w-full items-center justify-center gap-2 border border-dashed border-prime-line py-3 text-sm font-semibold text-prime-ink hover:border-prime-gold hover:bg-prime-sand/40"
+      >
+        <Plus size={16} /> Add a new {addLabel}
+      </button>
     </Card>
   );
 }
 
-function RulesCard({ title, description, emptyText, rules, onChange }) {
+function RulesCard({ title, description, emptyText, rules, onChange, addLabel = 'rule' }) {
+  const addRule = () => onChange([...rules, { en: '', ar: '' }]);
   const update = (i, key, value) => onChange(rules.map((r, j) => (j === i ? { ...r, [key]: value } : r)));
   return (
     <Card
       title={title}
       description={description}
       actions={
-        <button type="button" className="prime-btn-outline" onClick={() => onChange([...rules, { en: '', ar: '' }])}>
-          <Plus size={14} /> Add rule
+        <button type="button" className="prime-btn-outline" onClick={addRule}>
+          <Plus size={14} /> Add {addLabel}
         </button>
       }
     >
@@ -250,6 +258,7 @@ export default function AdminBusinessPage() {
               emptyText="No house rules — the section is hidden on stay pages."
               rules={draft.business.houseRules || []}
               onChange={(next) => set('houseRules', next)}
+              addLabel="house rule"
             />
             <RulesCard
               title="Guest regulations"
@@ -257,6 +266,7 @@ export default function AdminBusinessPage() {
               emptyText="No guest regulations — the section is hidden on stay pages."
               rules={draft.business.guestRegulations || []}
               onChange={(next) => set('guestRegulations', next)}
+              addLabel="regulation"
             />
             <RulesCard
               title="Policies"
@@ -264,6 +274,7 @@ export default function AdminBusinessPage() {
               emptyText="No policies — the section is hidden on stay pages."
               rules={draft.business.policies || []}
               onChange={(next) => set('policies', next)}
+              addLabel="policy"
             />
           </div>
           <Card title="Live on the site" className="h-fit">
