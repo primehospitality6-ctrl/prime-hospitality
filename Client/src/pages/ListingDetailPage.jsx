@@ -141,6 +141,11 @@ export default function ListingDetailPage() {
   const [bookingOpen, setBookingOpen] = useState(false);
   const [bookingArmed, setBookingArmed] = useState(false);
   const [lightbox, setLightbox] = useState(false);
+  const [lightboxStart, setLightboxStart] = useState(0);
+  const openPhotos = (index = 0) => {
+    setLightboxStart(index);
+    setLightbox(true);
+  };
   const [blocked, setBlocked] = useState([]);
   const [checkoutDates, setCheckoutDates] = useState([]);
   const [dailyPrices, setDailyPrices] = useState({});
@@ -311,6 +316,13 @@ export default function ListingDetailPage() {
       document.removeEventListener('keydown', onKey);
     };
   }, [lightbox]);
+
+  // Open the gallery at the photo that was clicked
+  useEffect(() => {
+    if (!lightbox || !lightboxStart) return;
+    const id = requestAnimationFrame(() => document.getElementById(`lb-photo-${lightboxStart}`)?.scrollIntoView({ block: 'start' }));
+    return () => cancelAnimationFrame(id);
+  }, [lightbox, lightboxStart]);
 
   const photos = listing?.images || [];
   const property = listing?.property || null;
@@ -488,7 +500,7 @@ export default function ListingDetailPage() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setLightbox(true)}
+                    onClick={() => openPhotos(0)}
                     className="inline-flex min-h-[2.75rem] items-center border border-prime-on/35 bg-prime-on/10 px-5 text-[10.5px] font-medium uppercase tracking-[0.22em] text-prime-on backdrop-blur-sm transition hover:bg-prime-on hover:text-prime-band"
                   >
                     {t('listing.showAllPhotos', { count: photos.length })}
@@ -497,36 +509,64 @@ export default function ListingDetailPage() {
               </div>
               </div>
 
-              <button type="button" onClick={() => setLightbox(true)} className="relative mt-8 block aspect-[4/3] w-full overflow-hidden rounded-[1.75rem] bg-prime-mist sm:aspect-[16/10] md:mt-12 lg:aspect-[21/9]" aria-label={t('listing.showAllPhotos', { count: photos.length })}>
-              <Img
-                src={photos[0]}
-                alt={listing.title}
-                priority
-                sizes="(min-width: 1440px) 1360px, 100vw"
-                className="prime-kenburns absolute inset-0 h-full w-full object-cover"
-              />
-            </button>
+              {/* Phones: one large photo, the rest in a strip below */}
+              <button type="button" onClick={() => openPhotos(0)} className="relative mt-8 block aspect-[4/3] w-full overflow-hidden rounded-[1.25rem] bg-prime-mist sm:aspect-[16/10] md:hidden" aria-label={t('listing.showAllPhotos', { count: photos.length })}>
+                <Img src={photos[0]} alt={listing.title} priority sizes="100vw" className="absolute inset-0 h-full w-full object-cover" />
+              </button>
 
-              {photos.length > 1 ? (
-                <div className="mt-2 hidden gap-2 md:grid md:grid-cols-4">
-                  {photos.slice(1, 5).map((src, i) => (
+              {/* Tablets and computers: large photo with two beside it, then a row of five */}
+              <div className="mt-12 hidden md:block">
+                <div className={cn('grid gap-2', photos.length > 2 ? 'h-[min(34rem,46vw)] grid-cols-3 grid-rows-2' : 'h-[min(34rem,46vw)] grid-cols-1')}>
+                  {photos.slice(0, photos.length > 2 ? 3 : 1).map((src, i) => (
                     <button
                       type="button"
-                      key={`${src}-${i}`}
-                      onClick={() => setLightbox(true)}
-                      className="group relative aspect-[4/3] overflow-hidden rounded-[1rem] bg-prime-mist"
+                      key={`${src}-top-${i}`}
+                      onClick={() => openPhotos(i)}
+                      className={cn('group relative overflow-hidden rounded-[0.75rem] bg-prime-mist', i === 0 && photos.length > 2 && 'col-span-2 row-span-2')}
+                      aria-label={t('listing.photoAlt', { title: listing.title, n: i + 1 })}
                     >
                       <Img
                         src={src}
-                        alt={t('listing.photoAlt', { title: listing.title, n: i + 2 })}
-                        sizes="20vw"
-                        widths={[400, 640]}
-                        className="absolute inset-0 h-full w-full object-cover transition duration-700 group-hover:scale-105"
+                        alt={i === 0 ? listing.title : t('listing.photoAlt', { title: listing.title, n: i + 1 })}
+                        priority={i === 0}
+                        sizes={i === 0 ? '(min-width: 1440px) 900px, 66vw' : '(min-width: 1440px) 450px, 33vw'}
+                        widths={i === 0 ? undefined : [400, 640, 960]}
+                        className="absolute inset-0 h-full w-full object-cover transition duration-700 group-hover:scale-[1.03]"
                       />
                     </button>
                   ))}
                 </div>
-              ) : null}
+                {photos.length > 3 ? (
+                  <div className="mt-2 grid grid-cols-5 gap-2">
+                    {photos.slice(3, 8).map((src, i) => {
+                      const index = i + 3;
+                      const more = index === 7 ? photos.length - 8 : 0;
+                      return (
+                        <button
+                          type="button"
+                          key={`${src}-row-${i}`}
+                          onClick={() => openPhotos(index)}
+                          className="group relative aspect-[4/3] overflow-hidden rounded-[0.75rem] bg-prime-mist"
+                          aria-label={more > 0 ? t('listing.showAllPhotos', { count: photos.length }) : t('listing.photoAlt', { title: listing.title, n: index + 1 })}
+                        >
+                          <Img
+                            src={src}
+                            alt=""
+                            sizes="20vw"
+                            widths={[400, 640]}
+                            className="absolute inset-0 h-full w-full object-cover transition duration-700 group-hover:scale-105"
+                          />
+                          {more > 0 ? (
+                            <span className="absolute inset-0 grid place-items-center bg-black/45 text-[15px] font-semibold text-white underline underline-offset-4 transition group-hover:bg-black/55">
+                              {t('listing.morePhotos', { count: more })}
+                            </span>
+                          ) : null}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : null}
+              </div>
           </div>
         </section>
 
@@ -536,7 +576,7 @@ export default function ListingDetailPage() {
               <button
                 type="button"
                 key={`${src}-strip-${i}`}
-                onClick={() => setLightbox(true)}
+                onClick={() => openPhotos(i + 1)}
                 className="relative h-16 w-[5.5rem] shrink-0 snap-start overflow-hidden rounded-xl bg-prime-band"
                 aria-label={t('listing.photoAlt', { title: listing.title, n: i + 2 })}
               >
@@ -861,7 +901,7 @@ export default function ListingDetailPage() {
           <div className="flex-1 overflow-y-auto overscroll-contain px-5 pb-10 sm:px-8">
             <div className="mx-auto grid max-w-5xl gap-3 md:grid-cols-2">
               {photos.map((src, i) => (
-                <div key={`lb-${src}-${i}`} className={cn('overflow-hidden bg-prime-on/5', i % 3 === 0 && 'md:col-span-2')}>
+                <div key={`lb-${src}-${i}`} id={`lb-photo-${i}`} className={cn('overflow-hidden bg-prime-on/5', i % 3 === 0 && 'md:col-span-2')}>
                   <Img
                     src={src}
                     alt={t('listing.photoAlt', { title: listing.title, n: i + 1 })}
