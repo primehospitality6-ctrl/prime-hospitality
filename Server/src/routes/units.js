@@ -3,6 +3,7 @@ const { getPublicUnits, findUnit, findCompound, updateUnit, getSite } = require(
 const { offerIsLive, offerIncludes } = require('../lib/siteContent');
 const { resolveWindow, buildPricing } = require('../lib/mockCalendar');
 const sync = require('../services/kwentraSync');
+const pms = require('../lib/pms');
 const { normalizeOccupancies, occupancyMax } = require('../lib/occupancy');
 const { publicProperty } = sync;
 
@@ -83,7 +84,7 @@ function publicUnit(unit, offers = []) {
   const minNights = Math.max(Number(unit.minNights) || 1, sync.kwentraMinNights(unit));
   // Guests may book only the combinations that fit the unit's guest limit.
   const occupancies = capOccupancies(rest.occupancies, unit.maxGuests);
-  return { ...rest, occupancies, minNights, currency: 'USD', offer: offerFor(unit, offers) };
+  return { ...rest, occupancies, minNights, roomOnly: pms.isRoomOnly(unit), currency: 'USD', offer: offerFor(unit, offers) };
 }
 
 function matchesFilters(listing, params = {}) {

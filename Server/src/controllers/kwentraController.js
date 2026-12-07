@@ -168,11 +168,12 @@ async function resolveStay(listing, arrivalDate, departureDate, { adults = 2, ch
         ]);
         planPrices.BB = bb.prices || {};
         planPrices.RO = ro.prices || {};
-        grid = bb;
+        grid = primary === 'RO' ? ro : bb;
       } catch (err) {
         console.warn('[kwentra] rate grid failed, using total-stay:', err.message);
       }
-      const base = sync.pickRate(offered, 'BB');
+      const primary = pms.primaryPlanCode(listing);
+      const base = sync.pickRate(offered, primary);
       avail = {
         source: 'kwentra',
         blocked: availability.blocked,
@@ -253,7 +254,7 @@ async function getQuote(req, res, next) {
       children: Number(req.body?.children) || 0,
       freshAvailability: true,
     });
-    const ratePlans = pms.ratePlansForStay(nights).map((plan) => {
+    const ratePlans = pms.ratePlansForStay(nights, listing).map((plan) => {
       const q = priceForPlan(plan, stay, listing, arrivalDate, departureDate);
       return { ...plan, rateAmount: q.rateAmount, averageNightlyRate: q.averageNightlyRate, discount: q.discount };
     });

@@ -553,7 +553,7 @@ async function collectNightPrices(listing, arrival, departure, ctx, depth = 0) {
   let rate = null;
   try {
     const rates = await roomTypeRates(listing, { arrivalDate: arrival, departureDate: departure, ...ctx });
-    rate = pickRate(rates, 'BB');
+    rate = pickRate(rates, pms.primaryPlanCode(listing)) || (pms.isRoomOnly(listing) ? null : pickRate(rates, 'RO'));
     if (rate) prices = nightsToPrices(arrival, rate.nights);
     } catch (err) {
     console.warn('[kwentra] rates lookup failed:', err.message);
@@ -1077,10 +1077,12 @@ async function pullAvailability(listingOrSlug, { from, to, adults = 2, children 
     let occupancy = {};
     let rate = null;
     try {
-      ({ prices, occupancy, rate } = await pricesFromRateGrid(listing, window.from, window.to, { adults, children, tenantId }));
+      // Prime Select is priced on its room-only rate; other brands on breakfast, filled in from room only.
+      const roomOnly = pms.isRoomOnly(listing);
+      ({ prices, occupancy, rate } = await pricesFromRateGrid(listing, window.from, window.to, { adults, children, tenantId, planCode: roomOnly ? 'RO' : 'BB' }));
       // Properties sold room-only (or whose BB rate has no price) still show a nightly price.
       const nights = Math.round((Date.parse(`${window.to}T00:00:00Z`) - Date.parse(`${window.from}T00:00:00Z`)) / 86400000);
-      if (Object.keys(prices).length < nights) {
+      if (!roomOnly && Object.keys(prices).length < nights) {
         const ro = await pricesFromRateGrid(listing, window.from, window.to, { adults, children, tenantId, planCode: 'RO' });
         for (const [date, amount] of Object.entries(ro.prices || {})) {
           if (!(prices[date] > 0)) {
@@ -2948,8 +2950,9 @@ async function applyDefinedRates(onlyTenant = null) {
     for (const unit of units) {
       if (!unit.kwentraRoomTypeId || !compoundIds.has(unit.compoundId)) continue;
       const amount =
-        cardAmount(definitions, unit.kwentraRoomTypeId, 2, today, 'BB') ||
-        cardAmount(definitions, unit.kwentraRoomTypeId, 2, today, 'RO');
+        pms.isRoomOnly(unit)
+          ? cardAmount(definitions, unit.kwentraRoomTypeId, 2, today, 'RO')
+          : cardAmount(definitions, unit.kwentraRoomTypeId, 2, today, 'BB') || cardAmount(definitions, unit.kwentraRoomTypeId, 2, today, 'RO');
       if (!(amount > 0) || Number(unit.pricePerNight) === amount) continue;
       await updateUnit(unit.id, { pricePerNight: amount });
       updated += 1;

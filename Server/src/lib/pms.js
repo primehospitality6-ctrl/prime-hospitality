@@ -117,8 +117,23 @@ function planCodeForKwentraRate(code) {
   return /(^|[^a-z])bb([^a-z]|$)|b\s*&\s*b|breakfast/.test(name) ? 'BB' : 'RO';
 }
 
-function ratePlansForStay(nights) {
-  return RATE_PLANS.map((plan) => ({ ...plan, eligible: nights >= plan.minNights }));
+/**
+ * Prime Select units are sold room only: no breakfast (BB) rate is offered or booked for them.
+ * The brand comes from the unit's property; the property name is checked too, for safety.
+ */
+function isRoomOnly(listing) {
+  const brand = String(listing?.brand || '').trim().replace(/^prime\s+/i, '').toLowerCase();
+  if (brand) return brand === 'select';
+  return /^prime\s+select\b/i.test(String(listing?.compound || listing?.property || '').trim());
+}
+
+/** The plan to price a unit by first: room only for Prime Select, breakfast otherwise. */
+function primaryPlanCode(listing) {
+  return isRoomOnly(listing) ? 'RO' : 'BB';
+}
+
+function ratePlansForStay(nights, listing = null) {
+  return RATE_PLANS.filter((plan) => !(isRoomOnly(listing) && plan.code !== 'RO')).map((plan) => ({ ...plan, eligible: nights >= plan.minNights }));
 }
 
 /**
@@ -216,7 +231,8 @@ function validateBookingRequest(body = {}, listing = {}) {
   const checkInTime = STANDARD_CHECK_IN;
   const checkOutTime = STANDARD_CHECK_OUT;
 
-  const ratePlan = findRatePlan(body.ratePlanCode);
+  // Prime Select is room only, whatever plan the request names
+  const ratePlan = findRatePlan(isRoomOnly(listing) ? 'RO' : body.ratePlanCode);
   if (!ratePlan) errors.ratePlanCode = 'Select a rate plan';
   else if (nights && nights < ratePlan.minNights) {
     errors.ratePlanCode = `${ratePlan.name} requires ${ratePlan.minNights}+ nights`;
@@ -299,6 +315,8 @@ module.exports = {
   findRatePlan,
   planCodeForKwentraRate,
   ratePlansForStay,
+  isRoomOnly,
+  primaryPlanCode,
   priceStay,
   formatVoucher,
   validateBookingRequest,

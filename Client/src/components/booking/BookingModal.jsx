@@ -176,7 +176,7 @@ export default function BookingModal({
       checkOutTime: '12:00',
     });
     setGuest((g) => ({ ...EMPTY_GUEST, nationality: g.nationality || '', reservationCountry: 'EG' }));
-    setRatePlanCode('BB');
+    setRatePlanCode(listing?.roomOnly ? 'RO' : 'BB');
     setPartyPrices(null);
     setStep('stay');
     setReached(0);
@@ -300,7 +300,11 @@ export default function BookingModal({
     setErrors((prev) => (prev.arrivalDate === 'bm.err.soldOut' ? { ...prev, arrivalDate: undefined } : prev));
   }, [serverQuote, quoteKey]);
 
-  const plans = config?.ratePlans || [];
+  // Prime Select units are sold room only — no breakfast plan
+  const plans = useMemo(
+    () => (config?.ratePlans || []).filter((plan) => !(listing?.roomOnly && plan.code !== 'RO')),
+    [config?.ratePlans, listing?.roomOnly]
+  );
   const quotes = useMemo(
     () =>
       plans.map((plan) => {
