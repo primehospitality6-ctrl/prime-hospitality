@@ -536,10 +536,10 @@ export default function ListingDetailPage() {
                     </button>
                   ))}
                 </div>
-                {/* A row of five, then a row of three; the last photo shown carries "+N photos" */}
+                {/* A row of three, then a row of five; the last photo shown carries "+N photos" */}
                 {[
-                  [3, 8, 'grid-cols-5', '20vw'],
-                  [8, 11, 'grid-cols-3', '33vw'],
+                  [3, 6, 'grid-cols-3', '33vw'],
+                  [6, 11, 'grid-cols-5', '20vw'],
                 ].map(([from, to, cols, size]) =>
                   photos.length > from ? (
                   <div key={from} className={cn('mt-2 grid gap-2', cols)}>
@@ -551,7 +551,7 @@ export default function ListingDetailPage() {
                           type="button"
                           key={`${src}-row-${i}`}
                           onClick={() => openPhotos(index)}
-                          className={cn('group relative overflow-hidden rounded-[0.75rem] bg-prime-mist', from === 8 ? 'aspect-[16/9]' : 'aspect-[4/3]')}
+                          className={cn('group relative overflow-hidden rounded-[0.75rem] bg-prime-mist', from === 3 ? 'aspect-[16/9]' : 'aspect-[4/3]')}
                           aria-label={more > 0 ? t('listing.showAllPhotos', { count: photos.length }) : t('listing.photoAlt', { title: listing.title, n: index + 1 })}
                         >
                           <Img
