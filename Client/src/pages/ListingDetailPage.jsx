@@ -536,24 +536,29 @@ export default function ListingDetailPage() {
                     </button>
                   ))}
                 </div>
-                {photos.length > 3 ? (
-                  <div className="mt-2 grid grid-cols-5 gap-2">
-                    {photos.slice(3, 8).map((src, i) => {
-                      const index = i + 3;
-                      const more = index === 7 ? photos.length - 8 : 0;
+                {/* A row of five, then a row of three; the last photo shown carries "+N photos" */}
+                {[
+                  [3, 8, 'grid-cols-5', '20vw'],
+                  [8, 11, 'grid-cols-3', '33vw'],
+                ].map(([from, to, cols, size]) =>
+                  photos.length > from ? (
+                  <div key={from} className={cn('mt-2 grid gap-2', cols)}>
+                    {photos.slice(from, to).map((src, i) => {
+                      const index = i + from;
+                      const more = index === 10 ? photos.length - 11 : 0;
                       return (
                         <button
                           type="button"
                           key={`${src}-row-${i}`}
                           onClick={() => openPhotos(index)}
-                          className="group relative aspect-[4/3] overflow-hidden rounded-[0.75rem] bg-prime-mist"
+                          className={cn('group relative overflow-hidden rounded-[0.75rem] bg-prime-mist', from === 8 ? 'aspect-[16/9]' : 'aspect-[4/3]')}
                           aria-label={more > 0 ? t('listing.showAllPhotos', { count: photos.length }) : t('listing.photoAlt', { title: listing.title, n: index + 1 })}
                         >
                           <Img
                             src={src}
                             alt=""
-                            sizes="20vw"
-                            widths={[400, 640]}
+                            sizes={size}
+                            widths={[400, 640, 960]}
                             className="absolute inset-0 h-full w-full object-cover transition duration-700 group-hover:scale-105"
                           />
                           {more > 0 ? (
@@ -565,7 +570,8 @@ export default function ListingDetailPage() {
                       );
                     })}
                   </div>
-                ) : null}
+                  ) : null
+                )}
               </div>
           </div>
         </section>
