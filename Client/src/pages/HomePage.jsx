@@ -200,11 +200,11 @@ function Hero() {
               aria-label={t('a11y.showSlide', { n: i + 1 })}
               aria-current={i === index}
               className={cn(
-                'font-display text-[13px] font-light tabular-nums tracking-[0.12em] transition duration-500',
-                i === index ? 'scale-125 text-prime-gold-soft' : 'text-white/35 hover:text-white/80'
+                'grid h-6 w-6 place-items-center transition duration-500',
+                i === index ? 'text-prime-gold-soft' : 'text-white/35 hover:text-white/80'
               )}
             >
-              {String(i + 1).padStart(2, '0')}
+              <span className={cn('block rounded-full bg-current transition-all duration-500', i === index ? 'h-2.5 w-2.5' : 'h-1.5 w-1.5')} />
             </button>
           ))}
           <span className="mt-2 h-16 w-px overflow-hidden bg-white/20">
@@ -241,12 +241,6 @@ function Hero() {
                 <ArrowRight size={14} strokeWidth={1.5} className="transition-transform duration-500 group-hover:translate-x-1 rtl:-scale-x-100" />
               </SlideLink>
             ) : null}
-            <div className="mt-6 flex items-center gap-4 text-[10.5px] font-medium uppercase tracking-[0.24em] text-white/50">
-              <span className="tabular-nums text-white/80">
-                {String(index + 1).padStart(2, '0')} / {String(images.length).padStart(2, '0')}
-              </span>
-              <span className="h-px flex-1 bg-white/20" />
-            </div>
           </div>
         </div>
 
