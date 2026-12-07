@@ -248,6 +248,16 @@ export default function Header({ overHero = false, heroTone = 'theme' }) {
               <MenuIcon />
               <span className="sr-only">{t('nav.menu')}</span>
             </button>
+            {/* Phones: the language switch sits beside the menu, left of the logo */}
+            <button
+              type="button"
+              onClick={toggleLocale}
+              translate="no"
+              className="-ms-4 inline-flex min-h-[44px] items-center px-1.5 text-[11px] font-semibold uppercase tracking-[0.18em] opacity-75 transition-opacity hover:opacity-100 md:hidden"
+              aria-label={t('a11y.switchLanguage')}
+            >
+              {locale === 'en' ? 'عربي' : 'EN'}
+            </button>
             <nav className="hidden items-center gap-7 lg:flex" aria-label={t('a11y.primaryNav')}>
               {MENU.filter((m) => m.inline).map((item) => (
                 <NavLink key={item.to} to={item.to} end={item.to === '/'} className={navLinkCls}>
@@ -271,7 +281,7 @@ export default function Header({ overHero = false, heroTone = 'theme' }) {
               type="button"
               onClick={toggleLocale}
               translate="no"
-              className="inline-flex min-h-[44px] items-center px-1.5 text-[11px] font-semibold uppercase tracking-[0.18em] opacity-75 transition-opacity hover:opacity-100 sm:p-2"
+              className="hidden p-2 text-[11px] font-semibold uppercase tracking-[0.18em] opacity-75 transition-opacity hover:opacity-100 md:inline-flex"
               aria-label={t('a11y.switchLanguage')}
             >
               {locale === 'en' ? 'عربي' : 'EN'}
