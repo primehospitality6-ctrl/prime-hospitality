@@ -1,5 +1,6 @@
 /**
- * Sharper photos (2026-12-08). Photos whose original is small (under 1,200 px on the long side) look
+ * Sharper photos outside the units (2026-12-08): property covers and galleries, slides and images in the
+ * site settings. Unit photos are left exactly as uploaded. Photos whose original is small (under 1,200 px on the long side) look
  * blurry on large screens. Each one is served through Cloudinary's AI upscale (e_upscale, 4×):
  *  - a photo already in Cloudinary gets e_upscale in its link;
  *  - a small Google Drive photo is copied to Cloudinary once, then upscaled the same way.
@@ -10,7 +11,8 @@ const store = require('../lib/cmsStore');
 const { cloudinary, isCloudinaryConfigured } = require('../config/cloudinary');
 const { brokenReason } = require('../lib/googleDrive');
 
-const PATCH_ID = 'photo-enhance-2026-12-08';
+// v2: photos outside the units only (unit photos stay as uploaded)
+const PATCH_ID = 'photo-enhance-outside-units-2026-12-08';
 const SMALL = 1200; // long side, px
 const FOLDER = 'prime-hospitality/enhanced';
 
@@ -147,17 +149,58 @@ async function pool(items, limit, fn) {
   );
 }
 
+/** Every photo link inside the site settings (brand images, page heroes, …), with how to replace it. */
+function siteImageLinks(site) {
+  const found = new Set();
+  const walk = (v) => {
+    if (typeof v === 'string') {
+      if (isCloudinary(v) || driveId(v)) found.add(v);
+    } else if (Array.isArray(v)) v.forEach(walk);
+    else if (v && typeof v === 'object') Object.values(v).forEach(walk);
+  };
+  walk(site);
+  return [...found];
+}
+
+function replaceDeep(value, map) {
+  if (typeof value === 'string') return map.has(value) ? map.get(value) : value;
+  if (Array.isArray(value)) return value.map((v) => replaceDeep(v, map));
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, replaceDeep(v, map)]));
+  return value;
+}
+
+/**
+ * Unit photos are left exactly as uploaded: any unit photo that got an upscaled copy goes back to its
+ * Google Drive original.
+ */
+async function restoreUnitOriginals(report) {
+  for (const unit of await store.listUnits()) {
+    const images = (unit.images || []).map((src) => {
+      const m = /prime-hospitality\/enhanced\/drive-([\w-]+)/.exec(String(src));
+      return m ? `https://lh3.googleusercontent.com/d/${m[1]}=w2000` : src;
+    });
+    if (JSON.stringify(images) !== JSON.stringify(unit.images || [])) {
+      await store.updateUnit(unit.id, { images }).catch((err) => report.failed.push(`${unit.slug}: ${err.message}`));
+      report.restored += 1;
+    }
+  }
+}
+
+/** Photos outside the units only: property covers and galleries, slides, and images in the site settings. */
 async function enhanceSmallPhotos({ force = false } = {}) {
   if (!force && (await store.isDataPatchApplied(PATCH_ID).catch(() => false))) return { id: PATCH_ID, skipped: true };
   if (!isCloudinaryConfigured()) return { id: PATCH_ID, skipped: true, reason: 'Cloudinary not configured' };
-  const report = { enhanced: [], dropped: [], failed: [] };
+  const report = { enhanced: [], dropped: [], failed: [], restored: 0 };
   const cache = new Map();
+  await restoreUnitOriginals(report);
 
   const compounds = await store.listCompounds();
-  const units = await store.listUnits();
+  const slides = await store.listSlides().catch(() => []);
+  const site = await store.getSite().catch(() => null);
   const all = new Set();
   for (const c of compounds) [c.image, ...(c.images || [])].filter(Boolean).forEach((u) => all.add(u));
-  for (const u of units) (u.images || []).filter(Boolean).forEach((src) => all.add(src));
+  for (const sl of slides) if (sl.image) all.add(sl.image);
+  for (const u of siteImageLinks(site || {})) all.add(u);
   await pool([...all], 6, (url) => improve(url, cache, report));
 
   const swap = (list) => (list || []).map((u) => cache.get(u) || { url: u }).filter((r) => !r.drop).map((r) => r.url);
@@ -168,15 +211,23 @@ async function enhanceSmallPhotos({ force = false } = {}) {
       await store.updateCompound(c.id, { image, images }).catch((err) => report.failed.push(`${c.id}: ${err.message}`));
     }
   }
-  for (const u of units) {
-    const images = swap(u.images);
-    if (JSON.stringify(images) !== JSON.stringify(u.images || [])) {
-      await store.updateUnit(u.id, { images }).catch((err) => report.failed.push(`${u.slug}: ${err.message}`));
+  for (const sl of slides) {
+    const better = sl.image && cache.get(sl.image)?.url;
+    if (better && better !== sl.image) await store.updateSlide(sl.id, { image: better }).catch((err) => report.failed.push(`slide ${sl.id}: ${err.message}`));
+  }
+  if (site) {
+    // Only sharper links are swapped in the site settings (nothing is removed there)
+    const map = new Map([...cache].filter(([u, r]) => r.url && r.url !== u).map(([u, r]) => [u, r.url]));
+    const changed = {};
+    for (const [section, value] of Object.entries(site)) {
+      const next = replaceDeep(value, map);
+      if (JSON.stringify(next) !== JSON.stringify(value)) changed[section] = next;
     }
+    if (Object.keys(changed).length) await store.saveSite(changed).catch((err) => report.failed.push(`site: ${err.message}`));
   }
 
-  await store.markDataPatchApplied(PATCH_ID, { enhanced: report.enhanced.length, dropped: report.dropped.length, failed: report.failed.length });
-  console.log(`[photos] ${PATCH_ID}: ${report.enhanced.length} small photo(s) upscaled, ${report.dropped.length} broken photo(s) removed, ${report.failed.length} failed`);
+  await store.markDataPatchApplied(PATCH_ID, { enhanced: report.enhanced.length, dropped: report.dropped.length, restored: report.restored, failed: report.failed.length });
+  console.log(`[photos] ${PATCH_ID}: ${report.enhanced.length} small photo(s) upscaled outside the units, ${report.dropped.length} broken removed, ${report.restored} unit gallery(ies) back to their originals, ${report.failed.length} failed`);
   if (report.failed.length) console.warn('[photos] failed:', report.failed.slice(0, 20).join(' | '));
   return { id: PATCH_ID, ...report };
 }
@@ -195,12 +246,13 @@ async function findRecord(kind, id) {
 }
 
 /**
- * After a unit or property is saved: its photos that were not there before are checked, small ones
+ * After a property is saved (never a unit): its photos that were not there before are checked, small ones
  * are upscaled and broken ones removed. Runs in the background so saving stays instant; the record
  * is read again before changing it, so edits made meanwhile are kept.
  */
 async function enhanceNewPhotos(kind, id, before = []) {
-  if (!isCloudinaryConfigured() || !id) return null;
+  // Unit photos stay exactly as uploaded
+  if (kind === 'unit' || !isCloudinaryConfigured() || !id) return null;
   const key = `${kind}:${id}`;
   if (running.has(key)) return null;
   running.add(key);

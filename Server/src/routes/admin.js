@@ -458,7 +458,6 @@ router.post(
     if (!body.title) return res.status(400).json({ error: 'title is required' });
     const photoWarning = await fillDrivePhotos(body);
     const item = await createUnit(body);
-    require('../services/photoEnhance').enhanceInBackground('unit', item?.id, []);
     const sync = require('../services/kwentraSync');
     const kw = await sync.pushUnitEdit(item);
     res.status(201).json({ item, kwentra: kw, photoWarning });
@@ -518,8 +517,6 @@ router.patch(
     const photoWarning = await fillDrivePhotos(body, current);
     const result = await sync.saveUnitWithSync(req.params.id, body);
     if (!result.unit) return res.status(404).json({ error: 'Unit not found' });
-    // New photos: small ones upscaled, broken ones removed (in the background)
-    require('../services/photoEnhance').enhanceInBackground('unit', result.unit.id, current.images || []);
     res.json({ item: result.unit, kwentra: result.kwentra, photoWarning });
   })
 );
