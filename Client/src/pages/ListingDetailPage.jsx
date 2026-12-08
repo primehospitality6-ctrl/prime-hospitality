@@ -515,8 +515,9 @@ export default function ListingDetailPage() {
               </button>
 
               {/* Tablets and computers: large photo with two beside it, then a row of five */}
-              <div className="mt-12 hidden md:block">
-                <div className={cn('grid gap-2', photos.length > 2 ? 'h-[min(34rem,46vw)] grid-cols-3 grid-rows-2' : 'h-[min(34rem,46vw)] grid-cols-1')}>
+              {/* The whole block fits one screen: the photos share the visible height */}
+              <div className="mt-8 hidden h-[calc(100svh-7.5rem)] max-h-[52rem] min-h-[28rem] flex-col gap-2 md:flex">
+                <div className={cn('grid min-h-0 flex-[2.4] gap-2', photos.length > 2 ? 'grid-cols-3 grid-rows-2' : 'grid-cols-1')}>
                   {photos.slice(0, photos.length > 2 ? 3 : 1).map((src, i) => (
                     <button
                       type="button"
@@ -542,7 +543,7 @@ export default function ListingDetailPage() {
                   [6, 11, 'grid-cols-5', '20vw'],
                 ].map(([from, to, cols, size]) =>
                   photos.length > from ? (
-                  <div key={from} className={cn('mt-2 grid gap-2', cols)}>
+                  <div key={from} className={cn('grid min-h-0 flex-1 gap-2', cols)}>
                     {photos.slice(from, to).map((src, i) => {
                       const index = i + from;
                       const more = index === 10 ? photos.length - 11 : 0;
@@ -551,7 +552,7 @@ export default function ListingDetailPage() {
                           type="button"
                           key={`${src}-row-${i}`}
                           onClick={() => openPhotos(index)}
-                          className={cn('group relative overflow-hidden rounded-[0.75rem] bg-prime-mist', from === 3 ? 'aspect-[16/9]' : 'aspect-[4/3]')}
+                          className="group relative h-full overflow-hidden rounded-[0.75rem] bg-prime-mist"
                           aria-label={more > 0 ? t('listing.showAllPhotos', { count: photos.length }) : t('listing.photoAlt', { title: listing.title, n: index + 1 })}
                         >
                           <Img
