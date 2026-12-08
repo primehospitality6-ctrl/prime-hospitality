@@ -11,7 +11,7 @@ const NAMES = [
   // Brands
   ['Prime Hospitality', 'برايم للضيافة'],
   ['Prime Residence', 'برايم ريزيدنس'],
-  ['Prime Select', 'برايم سيليكت'],
+  ['Prime Select', 'برايم سيلكت'],
   ['Prime Holidays', 'برايم هوليدايز'],
   ['Prime Holiday', 'برايم هوليدايز'],
   ['Prime Boutique', 'برايم بوتيك'],
@@ -169,6 +169,8 @@ const VARIANTS = [
   [/بريم(?=\s|$|[،.])/g, 'برايم'],
   [/(?:ال)?كاتامي[ةه]/g, 'القطامية'],
   [/القطاميه/g, 'القطامية'],
+  // The brand's own Arabic (site settings) is سيلكت
+  [/سيليكت/g, 'سيلكت'],
 ];
 function fixBrandSpelling(text) {
   let out = String(text ?? '');

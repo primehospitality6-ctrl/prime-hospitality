@@ -376,4 +376,31 @@ async function applyDescriptionNames({ force = false } = {}) {
   return { id: DESCRIPTION_NAMES_PATCH_ID, fixed };
 }
 
-module.exports = { applyContentPatch, applyContactNumbers, applySelectMinNights, applyPolicies, applyLegalMerge, applyTermsPage, applyDescriptionNames, unitPatch, amenitiesOf, describe };
+/**
+ * Menu labels typed in capitals in the website builder ("ABOUT US") read differently from the rest of
+ * the menu; they go back to normal case (2026-12-08).
+ */
+const MENU_CASE_PATCH_ID = 'menu-case-2026-12-08';
+
+async function applyMenuCase({ force = false } = {}) {
+  if (!force && (await alreadyApplied(MENU_CASE_PATCH_ID))) return { id: MENU_CASE_PATCH_ID, skipped: true };
+  const site = await store.getSite();
+  const en = { ...(site?.copy?.en || {}) };
+  const titleCase = (s) => s.toLowerCase().replace(/(^|\s)(\S)/g, (m, sp, c) => sp + c.toUpperCase());
+  const fixed = [];
+  for (const [key, value] of Object.entries(en)) {
+    // nav.menu is read only by screen readers; leave it
+    if (!key.startsWith('nav.') || key === 'nav.menu') continue;
+    const text = String(value || '');
+    if (/[A-Z]{2}/.test(text) && text === text.toUpperCase() && !/^(FAQ|USD|EGP)$/.test(text)) {
+      en[key] = key === 'nav.about' ? 'About Us' : titleCase(text);
+      fixed.push(key);
+    }
+  }
+  if (fixed.length) await store.saveSite({ copy: { ...(site.copy || {}), en } });
+  await store.markDataPatchApplied(MENU_CASE_PATCH_ID, { fixed });
+  console.log(`[content] ${MENU_CASE_PATCH_ID}: ${fixed.length ? fixed.join(', ') : 'nothing'} back to normal case`);
+  return { id: MENU_CASE_PATCH_ID, fixed };
+}
+
+module.exports = { applyContentPatch, applyContactNumbers, applySelectMinNights, applyPolicies, applyLegalMerge, applyTermsPage, applyDescriptionNames, applyMenuCase, unitPatch, amenitiesOf, describe };

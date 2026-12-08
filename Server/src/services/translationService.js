@@ -24,7 +24,7 @@ const DAILY_LIMIT = () => Number(process.env.TRANSLATE_DAILY_CHAR_LIMIT) || 4000
 /** Brand names Google leaves in Latin inside Arabic sentences → the site's Arabic forms. */
 const BRAND_AR = [
   [/\bPrime Residence\b/g, 'برايم ريزيدنس'],
-  [/\bPrime Select\b/g, 'برايم سيليكت'],
+  [/\bPrime Select\b/g, 'برايم سيلكت'],
   [/\bPrime Holidays?\b/g, 'برايم هوليدايز'],
   [/\bPrime Inn\b/g, 'برايم إن'],
   [/\bPrime Boutique\b/g, 'برايم بوتيك'],
@@ -207,7 +207,8 @@ async function translateTexts(texts, to) {
   input.forEach((raw, i) => {
     const s = clean(raw);
     const hit = found.get(idOf(to, s));
-    if (hit) result[i] = hit;
+    // Saved translations get today's spellings too (brand names, place names)
+    if (hit) result[i] = to === 'ar' ? fixBrandSpelling(hit) : hit;
   });
   return result;
 }

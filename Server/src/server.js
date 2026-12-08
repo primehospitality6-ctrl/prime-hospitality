@@ -38,7 +38,9 @@ bootApp()
             .then(() => require('./services/contentPatch').applyLegalMerge())
             .catch((err) => console.warn('[content] legal merge failed:', err.message))
             .then(() => require('./services/contentPatch').applyTermsPage())
-            .catch((err) => console.warn('[content] terms page failed:', err.message));
+            .catch((err) => console.warn('[content] terms page failed:', err.message))
+            .then(() => require('./services/contentPatch').applyMenuCase())
+            .catch((err) => console.warn('[content] menu case failed:', err.message));
           sync.startAutoSync();
           // Paid bookings that did not reach Kwentra are retried every few minutes for two hours.
           require('./services/bookingRecovery').start();
