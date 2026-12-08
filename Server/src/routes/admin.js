@@ -112,8 +112,10 @@ router.post(
           : 'Cloudinary is not configured. Set CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET.',
       });
     }
+    // A small photo comes back as its AI-upscaled link (see services/photoEnhance)
+    const { enhanceUploaded } = require('../services/photoEnhance');
     res.status(201).json({
-      url: req.file.secure_url,
+      url: enhanceUploaded({ url: req.file.secure_url, width: req.file.width, height: req.file.height }),
       public_id: req.file.cloudinary_public_id,
     });
   }
@@ -365,6 +367,7 @@ router.post(
     if (!body.name) return res.status(400).json({ error: 'name is required' });
     const photoWarning = await fillDrivePhotos(body);
     const item = await createCompound(body);
+    require('../services/photoEnhance').enhanceInBackground('compound', item?.id, []);
     res.status(201).json({ item, photoWarning });
   })
 );
@@ -390,6 +393,8 @@ router.patch(
     const photoWarning = await fillDrivePhotos(body, current);
     const item = await updateCompound(req.params.id, body);
     if (!item) return res.status(404).json({ error: 'Compound not found' });
+    // New photos: small ones upscaled, broken ones removed (in the background)
+    require('../services/photoEnhance').enhanceInBackground('compound', item.id, [current.image, ...(current.images || [])]);
     res.json({ item, photoWarning });
   })
 );
@@ -453,6 +458,7 @@ router.post(
     if (!body.title) return res.status(400).json({ error: 'title is required' });
     const photoWarning = await fillDrivePhotos(body);
     const item = await createUnit(body);
+    require('../services/photoEnhance').enhanceInBackground('unit', item?.id, []);
     const sync = require('../services/kwentraSync');
     const kw = await sync.pushUnitEdit(item);
     res.status(201).json({ item, kwentra: kw, photoWarning });
@@ -512,6 +518,8 @@ router.patch(
     const photoWarning = await fillDrivePhotos(body, current);
     const result = await sync.saveUnitWithSync(req.params.id, body);
     if (!result.unit) return res.status(404).json({ error: 'Unit not found' });
+    // New photos: small ones upscaled, broken ones removed (in the background)
+    require('../services/photoEnhance').enhanceInBackground('unit', result.unit.id, current.images || []);
     res.json({ item: result.unit, kwentra: result.kwentra, photoWarning });
   })
 );

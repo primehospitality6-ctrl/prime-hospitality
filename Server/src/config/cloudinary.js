@@ -82,6 +82,8 @@ async function attachCloudinaryUrls(req, _res, next) {
       file.path = result.secure_url;
       file.secure_url = result.secure_url;
       file.cloudinary_public_id = result.public_id;
+      file.width = result.width;
+      file.height = result.height;
     }
     next();
   } catch (err) {

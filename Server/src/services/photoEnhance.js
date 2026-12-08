@@ -181,4 +181,72 @@ async function enhanceSmallPhotos({ force = false } = {}) {
   return { id: PATCH_ID, ...report };
 }
 
-module.exports = { enhanceSmallPhotos, imageSize, upscaled };
+/* ——— New photos, as they are added ——— */
+
+// Photos already looked at since the server started (shared by every save)
+const seen = new Map();
+const running = new Set();
+
+const photosOf = (kind, record) => (kind === 'unit' ? record?.images || [] : [record?.image, ...(record?.images || [])]).filter(Boolean);
+
+async function findRecord(kind, id) {
+  if (kind === 'unit') return store.findUnit(id);
+  return (await store.listCompounds()).find((c) => c.id === id) || null;
+}
+
+/**
+ * After a unit or property is saved: its photos that were not there before are checked, small ones
+ * are upscaled and broken ones removed. Runs in the background so saving stays instant; the record
+ * is read again before changing it, so edits made meanwhile are kept.
+ */
+async function enhanceNewPhotos(kind, id, before = []) {
+  if (!isCloudinaryConfigured() || !id) return null;
+  const key = `${kind}:${id}`;
+  if (running.has(key)) return null;
+  running.add(key);
+  try {
+    const known = new Set(before.filter(Boolean));
+    const record = await findRecord(kind, id);
+    const fresh = photosOf(kind, record).filter((u) => !known.has(u) && !isUpscaled(u));
+    if (!fresh.length) return null;
+    const report = { enhanced: [], dropped: [], failed: [] };
+    await pool(fresh, 4, (url) => improve(url, seen, report));
+    if (!report.enhanced.length && !report.dropped.length) return report;
+
+    const latest = await findRecord(kind, id);
+    if (!latest) return report;
+    const swap = (list) => (list || []).map((u) => seen.get(u) || { url: u }).filter((r) => !r.drop).map((r) => r.url);
+    const patch = { images: swap(latest.images) };
+    if (kind === 'compound' && latest.image) {
+      const cover = seen.get(latest.image);
+      patch.image = cover?.drop ? patch.images[0] || latest.image : cover?.url || latest.image;
+    }
+    if (kind === 'unit') await store.updateUnit(id, patch);
+    else await store.updateCompound(id, patch);
+    console.log(`[photos] ${key}: ${report.enhanced.length} new small photo(s) upscaled, ${report.dropped.length} broken removed`);
+    return report;
+  } catch (err) {
+    console.warn(`[photos] ${key}: ${err.message}`);
+    return null;
+  } finally {
+    running.delete(key);
+  }
+}
+
+/** Fire and forget, for the admin routes. */
+function enhanceInBackground(kind, id, before = []) {
+  setImmediate(() => enhanceNewPhotos(kind, id, before).catch(() => null));
+}
+
+/**
+ * A photo just uploaded to Cloudinary (admin upload button): small ones get the upscaled link straight
+ * away; the sizes are prepared in the background (the website shows the original until they are).
+ */
+function enhanceUploaded({ url, width, height }) {
+  if (!url || !width || !height || Math.max(width, height) >= SMALL || !isCloudinary(url)) return url;
+  const better = upscaled(url);
+  setImmediate(() => warm(better).catch(() => null));
+  return better;
+}
+
+module.exports = { enhanceSmallPhotos, enhanceNewPhotos, enhanceInBackground, enhanceUploaded, imageSize, upscaled };
