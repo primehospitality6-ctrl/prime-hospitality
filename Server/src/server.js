@@ -21,7 +21,10 @@ bootApp()
           // One-time unit/property content from the company's description sheets (skipped once applied).
           require('./services/contentPatch')
             .applyContentPatch()
-            .catch((err) => console.warn('[content] patch failed:', err.message));
+            .catch((err) => console.warn('[content] patch failed:', err.message))
+            // After the content patch, which rewrites descriptions: any still naming a property by an old name
+            .then(() => require('./services/contentPatch').applyDescriptionNames())
+            .catch((err) => console.warn('[content] description names failed:', err.message));
           require('./services/contentPatch')
             .applyContactNumbers()
             .catch((err) => console.warn('[content] contact numbers failed:', err.message));

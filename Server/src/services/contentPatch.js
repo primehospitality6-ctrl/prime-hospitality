@@ -351,4 +351,29 @@ async function applyTermsPage({ force = false } = {}) {
   return { id: TERMS_PATCH_ID, applied: true };
 }
 
-module.exports = { applyContentPatch, applyContactNumbers, applySelectMinNights, applyPolicies, applyLegalMerge, applyTermsPage, unitPatch, amenitiesOf, describe };
+/**
+ * Descriptions that still name a property by an old name (renamed in the admin before renames carried
+ * over to descriptions) get the property's current name (2026-12-08).
+ */
+const DESCRIPTION_NAMES_PATCH_ID = 'description-names-2026-12-08';
+
+async function applyDescriptionNames({ force = false } = {}) {
+  if (!force && (await alreadyApplied(DESCRIPTION_NAMES_PATCH_ID))) return { id: DESCRIPTION_NAMES_PATCH_ID, skipped: true };
+  const names = new Map((await store.listCompounds()).map((c) => [c.id, String(c.name || '').trim()]));
+  const squash = (s) => s.replace(/\s+/g, '').toLowerCase();
+  let fixed = 0;
+  for (const unit of await store.listUnits()) {
+    const current = names.get(unit.compoundId);
+    const text = String(unit.description || '');
+    const m = / at ([^.]+?)\. It offers/.exec(text);
+    if (!current || !m || squash(m[1]) === squash(current)) continue;
+    const description = text.replace(` at ${m[1]}. It offers`, ` at ${current}. It offers`);
+    await store.updateUnit(unit.id, { description }).catch((err) => console.warn(`[content] description ${unit.slug}:`, err.message));
+    fixed += 1;
+  }
+  await store.markDataPatchApplied(DESCRIPTION_NAMES_PATCH_ID, { fixed });
+  console.log(`[content] ${DESCRIPTION_NAMES_PATCH_ID}: ${fixed} description(s) now name the property as it is called`);
+  return { id: DESCRIPTION_NAMES_PATCH_ID, fixed };
+}
+
+module.exports = { applyContentPatch, applyContactNumbers, applySelectMinNights, applyPolicies, applyLegalMerge, applyTermsPage, applyDescriptionNames, unitPatch, amenitiesOf, describe };

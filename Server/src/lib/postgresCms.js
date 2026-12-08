@@ -447,6 +447,12 @@ async function updateCompound(id, body) {
   await linkCompound(next);
   const row = await updateRow('compounds', id, compoundToRow(next));
   await syncUnitsForCompound(next);
+  // A renamed property is renamed inside its units' descriptions too.
+  const oldName = String(current.name || '').trim();
+  const newName = String(next.name || '').trim();
+  if (oldName && newName && oldName !== newName) {
+    await query(`update units set description = replace(description, $2, $3), updated_at = now() where compound_id = $1`, [id, oldName, newName]);
+  }
   return compoundFromRow(row);
 }
 

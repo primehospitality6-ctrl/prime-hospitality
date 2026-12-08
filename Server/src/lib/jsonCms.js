@@ -460,6 +460,7 @@ async function updateCompound(id, body) {
   updateStore((s) => {
     const found = (s.compounds || []).find((c) => c.id === id);
     if (!found) return s;
+    const oldName = String(found.name || '').trim();
     const fields = [
       'name',
       'brand',
@@ -479,6 +480,15 @@ async function updateCompound(id, body) {
     syncCoords(found, body);
     linkCompound(found, s.destinations);
     s.units.filter((u) => u.compoundId === id).forEach((u) => linkUnit(u, s.compounds, s.destinations));
+    // A renamed property is renamed inside its units' descriptions too.
+    const newName = String(found.name || '').trim();
+    if (oldName && newName && oldName !== newName) {
+      s.units
+        .filter((u) => u.compoundId === id && typeof u.description === 'string')
+        .forEach((u) => {
+          u.description = u.description.split(oldName).join(newName);
+        });
+    }
     item = found;
     return s;
   });
