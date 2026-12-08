@@ -739,12 +739,66 @@ async function findBooking(id) {
   return readStore().bookings.find((b) => b.id === id || b.voucherNumber === id) || null;
 }
 
+/* ——— Guest reviews ——— */
+async function findBookingByReviewToken(token) {
+  return (token && readStore().bookings.find((b) => b.reviewToken === token)) || null;
+}
+
+async function findReviewByBooking(bookingId) {
+  return (readStore().reviews || []).find((r) => r.bookingId === String(bookingId)) || null;
+}
+
+async function createReview(review) {
+  let item = null;
+  updateStore((s) => {
+    s.reviews = s.reviews || [];
+    if (s.reviews.some((r) => r.bookingId === review.bookingId)) throw Object.assign(new Error('Already reviewed'), { status: 409 });
+    item = { id: randomUUID(), published: true, createdAt: new Date().toISOString(), ...review };
+    s.reviews.push(item);
+    return s;
+  });
+  return item;
+}
+
+async function listReviews({ unitId, publishedOnly = false } = {}) {
+  return (readStore().reviews || [])
+    .filter((r) => (!unitId || r.unitId === String(unitId)) && (!publishedOnly || r.published !== false))
+    .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+}
+
+async function setReviewPublished(id, published) {
+  let item = null;
+  updateStore((s) => {
+    item = (s.reviews || []).find((r) => r.id === id) || null;
+    if (item) item.published = Boolean(published);
+    return s;
+  });
+  return item;
+}
+
+async function reviewStats() {
+  const out = {};
+  for (const r of await listReviews({ publishedOnly: true })) {
+    const s = (out[r.unitId] = out[r.unitId] || { sum: 0, count: 0 });
+    s.sum += r.rating;
+    s.count += 1;
+  }
+  for (const [id, s] of Object.entries(out)) out[id] = { average: Math.round((s.sum / s.count) * 10) / 10, count: s.count };
+  return out;
+}
+
 /** Whole local store, or null when it was never created (used to fill an empty Postgres). */
 function exportStore() {
   return fs.existsSync(STORE_PATH) ? readStore() : null;
 }
 
 module.exports = {
+  findBookingByReviewToken,
+  findReviewByBooking,
+  createReview,
+  listReviews,
+  setReviewPublished,
+  reviewStats,
   STORE_PATH,
   ensureStore,
   exportStore,

@@ -125,6 +125,7 @@ function createApp() {
   app.use('/api/inquiries', inquiriesRoutes);
   app.use('/api/admin', adminRoutes);
   app.use('/api/i18n', require('./routes/i18n'));
+  app.use('/api/reviews', require('./routes/reviews'));
 
   // Headless Kwentra + on-site payments (zero guest redirects)
   const kwentraRoutes = require('./routes/kwentraRoutes');

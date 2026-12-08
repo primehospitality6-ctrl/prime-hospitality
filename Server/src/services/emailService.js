@@ -146,7 +146,7 @@ function warm() {
 }
 
 function siteUrl() {
-  return String(process.env.PUBLIC_SITE_URL || 'https://prime-hospitality-omega.vercel.app').replace(/\/$/, '');
+  return String(process.env.PUBLIC_SITE_URL || 'https://www.stayatprime.com').replace(/\/$/, '');
 }
 
 function escapeHtml(value) {
@@ -658,6 +658,8 @@ async function sendOwnerRequest(request) {
 
 module.exports = {
   isConfigured,
+  // Shared with other emails (services/reviewEmail.js)
+  internals: { env, getTransporter, siteUrl, escapeHtml, button, colors: { INK, GOLD, GOLD_SOFT, MUTED, LINE, MIST, WHITE }, FONT },
   sendOwnerRequest,
   warm,
   sendBookingConfirmation,

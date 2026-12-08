@@ -288,3 +288,21 @@ drop policy if exists "Public read settings" on site_settings;
 create policy "Public read settings"
   on site_settings for select
   using (true);
+
+-- Guest reviews (2026-12-08): emailed at 12:00 on checkout day, shown on the unit page
+alter table bookings add column if not exists review_token text unique;
+alter table bookings add column if not exists review_requested_at timestamptz;
+create table if not exists reviews (
+  id uuid primary key default gen_random_uuid(),
+  booking_id text unique,
+  unit_id text not null,
+  slug text,
+  rating int not null check (rating between 1 and 5),
+  comment text not null default '',
+  guest_name text not null default '',
+  locale text not null default 'en',
+  published boolean not null default true,
+  created_at timestamptz not null default now()
+);
+create index if not exists reviews_unit_idx on reviews (unit_id);
+alter table reviews enable row level security;

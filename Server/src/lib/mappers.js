@@ -292,6 +292,8 @@ function bookingFromRow(row) {
     fxRate: row.fx_rate != null ? num(row.fx_rate) : null,
     locale: row.locale === 'ar' ? 'ar' : 'en',
     confirmationEmailSentAt: row.confirmation_email_sent_at || null,
+    reviewToken: row.review_token || '',
+    reviewRequestedAt: row.review_requested_at || null,
     paymobIntegrationId: row.paymob_integration_id || null,
     paymobIntegrationName: row.paymob_integration_name || null,
     paymobExpectedIntegrationId: row.paymob_expected_integration_id || null,

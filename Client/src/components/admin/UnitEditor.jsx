@@ -115,6 +115,65 @@ function Section({ title, hint, children }) {
   );
 }
 
+/**
+ * Reviews guests wrote after their stay (emailed at 12:00 on checkout day). They show on the unit page
+ * straight away; hide any that should not.
+ */
+function GuestReviews({ unitId }) {
+  const [items, setItems] = useState(null);
+  const [busy, setBusy] = useState('');
+  useEffect(() => {
+    let alive = true;
+    api
+      .adminListReviews(unitId)
+      .then((res) => alive && setItems(res.items || []))
+      .catch(() => alive && setItems([]));
+    return () => {
+      alive = false;
+    };
+  }, [unitId]);
+
+  async function toggle(review) {
+    setBusy(review.id);
+    try {
+      const res = await api.adminSetReviewPublished(review.id, !review.published);
+      setItems((list) => list.map((r) => (r.id === review.id ? res.item : r)));
+    } finally {
+      setBusy('');
+    }
+  }
+
+  return (
+    <Section title={`Guest reviews${items?.length ? ` (${items.length})` : ''}`} hint="Guests get a review email at 12:00 on their checkout day. Their review shows on this stay's page right away — hide any that should not appear.">
+      {!items ? (
+        <p className="text-xs text-prime-muted">Loading…</p>
+      ) : !items.length ? (
+        <p className="text-xs text-prime-muted">No guest reviews yet.</p>
+      ) : (
+        <ul className="space-y-3">
+          {items.map((r) => (
+            <li key={r.id} className={`border border-prime-line p-3 ${r.published ? '' : 'opacity-60'}`}>
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-sm tracking-[0.15em] text-prime-gold">{'★'.repeat(r.rating)}<span className="text-prime-line">{'★'.repeat(5 - r.rating)}</span></p>
+                  <p className="mt-1 text-sm text-prime-ink">{r.comment}</p>
+                  <p className="mt-1 text-[11px] text-prime-muted">
+                    {r.guestName || 'Guest'} · {String(r.createdAt || '').slice(0, 10)}
+                    {r.published ? '' : ' · Hidden'}
+                  </p>
+                </div>
+                <button type="button" className="prime-btn-outline shrink-0" disabled={busy === r.id} onClick={() => toggle(r)}>
+                  {r.published ? 'Hide' : 'Show'}
+                </button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Section>
+  );
+}
+
 /** Create / edit a unit type in a side drawer */
 export default function UnitEditor({ open, unit, compounds, compoundGroups, defaults, onClose, onSaved, onDelete }) {
   const [form, setForm] = useState(() => formFromUnit(unit, defaults));
@@ -429,6 +488,8 @@ export default function UnitEditor({ open, unit, compounds, compoundGroups, defa
             {form.kwentraRoomTypeId ? 'Linked — edits to details are sent to Kwentra on save.' : 'Not linked — this unit type exists on the website only.'}
           </p>
         </Section>
+
+        {unit?.id ? <GuestReviews unitId={unit.id} /> : null}
       </div>
     </Drawer>
   );

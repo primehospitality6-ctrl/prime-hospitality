@@ -615,6 +615,8 @@ async function updateBooking(id, patch) {
   if (patch.paymentTransactionId !== undefined) row.payment_transaction_id = patch.paymentTransactionId || null;
   if (patch.kwentraCancelledAt !== undefined) row.kwentra_cancelled_at = patch.kwentraCancelledAt || null;
   if (patch.chargeAmount !== undefined) row.charge_amount = patch.chargeAmount;
+  if (patch.reviewToken !== undefined) row.review_token = patch.reviewToken || null;
+  if (patch.reviewRequestedAt !== undefined) row.review_requested_at = patch.reviewRequestedAt || null;
   if (!UUID_RE.test(String(id))) return null;
   return bookingFromRow(await updateRow('bookings', id, row));
 }
@@ -673,6 +675,62 @@ async function saveTranslations(items) {
       [String(t.id), t.lang, t.source, t.translated, t.provider || '', Boolean(t.manual)]
     );
   }
+}
+
+/* ——— Guest reviews ——— */
+const reviewFromRow = (r) =>
+  r && {
+    id: r.id,
+    bookingId: r.booking_id || '',
+    unitId: r.unit_id,
+    slug: r.slug || '',
+    rating: Number(r.rating) || 0,
+    comment: r.comment || '',
+    guestName: r.guest_name || '',
+    locale: r.locale || 'en',
+    published: r.published !== false,
+    createdAt: r.created_at ? new Date(r.created_at).toISOString() : '',
+  };
+
+async function findBookingByReviewToken(token) {
+  if (!token) return null;
+  return bookingFromRow(await one('select * from bookings where review_token = $1', [String(token)]));
+}
+
+async function findReviewByBooking(bookingId) {
+  return reviewFromRow(await one('select * from reviews where booking_id = $1', [String(bookingId)]));
+}
+
+async function createReview(review) {
+  return reviewFromRow(
+    await one(
+      `insert into reviews (booking_id, unit_id, slug, rating, comment, guest_name, locale, published)
+       values ($1, $2, $3, $4, $5, $6, $7, $8) returning *`,
+      [review.bookingId, review.unitId, review.slug || '', review.rating, review.comment || '', review.guestName || '', review.locale || 'en', review.published !== false]
+    )
+  );
+}
+
+async function listReviews({ unitId, publishedOnly = false } = {}) {
+  const where = [];
+  const params = [];
+  if (unitId) where.push(`unit_id = $${params.push(String(unitId))}`);
+  if (publishedOnly) where.push('published = true');
+  const sql = `select * from reviews ${where.length ? `where ${where.join(' and ')}` : ''} order by created_at desc`;
+  return (await rows(sql, params)).map(reviewFromRow);
+}
+
+async function setReviewPublished(id, published) {
+  return reviewFromRow(await one('update reviews set published = $2 where id = $1 returning *', [String(id), Boolean(published)]));
+}
+
+/** Average and count of published reviews per unit: { unitId: { average, count } } */
+async function reviewStats() {
+  const out = {};
+  for (const r of await rows('select unit_id, avg(rating)::float as average, count(*)::int as count from reviews where published = true group by unit_id')) {
+    out[r.unit_id] = { average: Math.round(Number(r.average) * 10) / 10, count: Number(r.count) };
+  }
+  return out;
 }
 
 async function listBookings() {
@@ -765,6 +823,12 @@ async function seedIfEmpty(localStore = null) {
 }
 
 module.exports = {
+  findBookingByReviewToken,
+  findReviewByBooking,
+  createReview,
+  listReviews,
+  setReviewPublished,
+  reviewStats,
   sortBy,
   slugify,
   newId,

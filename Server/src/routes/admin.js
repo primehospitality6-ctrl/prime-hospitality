@@ -407,6 +407,30 @@ router.delete(
   })
 );
 
+/* ——— Guest reviews ——— */
+
+router.get(
+  '/reviews',
+  requireAdmin,
+  wrap(async (req, res) => {
+    const store = require('../lib/cmsStore');
+    res.json({ items: await store.listReviews({ unitId: req.query.unitId ? String(req.query.unitId) : undefined }) });
+  })
+);
+
+/** Show or hide one review on the website */
+router.patch(
+  '/reviews/:id',
+  requireAdmin,
+  wrap(async (req, res) => {
+    const store = require('../lib/cmsStore');
+    if (typeof req.body?.published !== 'boolean') return res.status(400).json({ error: 'published (true/false) is required' });
+    const item = await store.setReviewPublished(req.params.id, req.body.published);
+    if (!item) return res.status(404).json({ error: 'Review not found' });
+    res.json({ item });
+  })
+);
+
 /* ——— Units (Google Drive galleries) ——— */
 
 /**

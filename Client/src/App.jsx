@@ -23,6 +23,7 @@ const ListingDetailPage = lazy(() => import('./pages/ListingDetailPage'));
 const CheckoutPage = lazy(() => import('./pages/CheckoutPage'));
 const BookingSuccessPage = lazy(() => import('./pages/BookingSuccessPage'));
 const WishlistPage = lazy(() => import('./pages/WishlistPage'));
+const ReviewPage = lazy(() => import('./pages/ReviewPage'));
 const CareersPage = lazy(() => import('./pages/CareersPage'));
 const AboutPage = lazy(() =>
   import('./pages/StaticPages').then((m) => ({ default: m.AboutPage }))
@@ -78,6 +79,7 @@ export default function App() {
                   <Route path="/booking-success" element={<BookingSuccessPage />} />
                   <Route path="/sign-in" element={<Navigate to="/admin/login" replace />} />
                   <Route path="/wishlist" element={<WishlistPage />} />
+                  <Route path="/review/:token" element={<ReviewPage />} />
                   <Route path="/careers" element={<CareersPage />} />
                   <Route path="/about" element={<AboutPage />} />
                   <Route path="/compounds" element={<CompoundsPage />} />

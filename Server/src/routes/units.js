@@ -69,6 +69,42 @@ function listUnit(unit, offers = []) {
   };
 }
 
+/* ——— Guest reviews (written after checkout, see services/reviewRequests) ——— */
+let statsCache = { at: 0, value: {} };
+/** Average rating and count of published reviews per unit, refreshed every minute. */
+async function reviewStatsCached() {
+  if (Date.now() - statsCache.at < 60 * 1000) return statsCache.value;
+  const store = require('../lib/cmsStore');
+  const value = await store.reviewStats().catch(() => statsCache.value);
+  statsCache = { at: Date.now(), value };
+  return value;
+}
+
+/** A unit with its guests' published reviews added to any it already has. */
+async function withGuestReviews(unit) {
+  const store = require('../lib/cmsStore');
+  const written = (await store.listReviews({ unitId: unit.id, publishedOnly: true }).catch(() => [])).map((r) => ({
+    id: r.id,
+    rating: r.rating,
+    comment: r.comment,
+    guestName: r.guestName,
+    createdAt: String(r.createdAt || '').slice(0, 10),
+  }));
+  const reviews = [...written, ...(unit.reviews || [])].filter((r) => r && r.rating);
+  if (!reviews.length) return unit;
+  const average = Math.round((reviews.reduce((s, r) => s + Number(r.rating), 0) / reviews.length) * 10) / 10;
+  return { ...unit, reviews, averageRating: average, reviewCount: reviews.length };
+}
+
+function withStats(unit, stats) {
+  const s = stats[unit.id];
+  if (!s) return unit;
+  const own = Number(unit.reviewCount) || 0;
+  const count = own + s.count;
+  const average = Math.round(((Number(unit.averageRating) || 0) * own + s.average * s.count) / count * 10) / 10;
+  return { ...unit, averageRating: average, reviewCount: count };
+}
+
 /** Kwentra's adult/child combinations, limited to the website's guest limit for the unit. */
 function capOccupancies(rows, maxGuests) {
   const list = normalizeOccupancies(rows);
@@ -155,7 +191,8 @@ router.get(
     const limit = req.query.limit ? Number(req.query.limit) : items.length;
     const offset = req.query.offset ? Number(req.query.offset) : 0;
     const full = req.query.full === '1' || req.query.full === 'true';
-    items = items.slice(offset, offset + limit).map((l) => (full ? publicUnit(l, offers) : listUnit(l, offers)));
+    const stats = await reviewStatsCached();
+    items = items.slice(offset, offset + limit).map((l) => withStats(full ? publicUnit(l, offers) : listUnit(l, offers), stats));
     res.set('Cache-Control', 'public, max-age=30, stale-while-revalidate=300');
     res.json({ items, total });
   })
@@ -252,7 +289,8 @@ router.get(
       return res.status(404).json({ error: 'Listing not found' });
     }
     const [compound, offers] = await Promise.all([item.compoundId ? findCompound(item.compoundId) : null, liveOffers()]);
-    res.json({ item: { ...publicUnit(item, offers), property: compound ? publicProperty(compound) : null } });
+    const unit = await withGuestReviews(publicUnit(item, offers));
+    res.json({ item: { ...unit, property: compound ? publicProperty(compound) : null } });
   })
 );
 

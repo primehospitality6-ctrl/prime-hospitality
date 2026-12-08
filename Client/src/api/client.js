@@ -149,7 +149,24 @@ export const api = {
     return request('/api/inquiries/partner', { method: 'POST', body: payload });
   },
 
+  /* ——— Guest reviews (link from the checkout-day email) ——— */
+  getReviewStay(token) {
+    return request(`/api/reviews/${encodeURIComponent(token)}`);
+  },
+
+  sendReview(token, payload) {
+    return request(`/api/reviews/${encodeURIComponent(token)}`, { method: 'POST', body: payload });
+  },
+
   /* ——— Admin ——— */
+  adminListReviews(unitId) {
+    return adminRequest('/api/admin/reviews', { params: unitId ? { unitId } : undefined });
+  },
+
+  adminSetReviewPublished(id, published) {
+    return adminRequest(`/api/admin/reviews/${encodeURIComponent(id)}`, { method: 'PATCH', body: { published } });
+  },
+
   adminLogin(payload) {
     return request('/api/admin/auth/login', { method: 'POST', body: payload });
   },

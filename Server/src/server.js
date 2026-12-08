@@ -51,6 +51,8 @@ bootApp()
           sync.startAutoSync();
           // Paid bookings that did not reach Kwentra are retried every few minutes for two hours.
           require('./services/bookingRecovery').start();
+          // "How was your stay?" emails at 12:00 on checkout day
+          require('./services/reviewRequests').start();
           sync.warmAvailability().catch((err) => console.warn('[kwentra] boot availability failed:', err.message));
           require('./services/emailService').warm();
         } catch (err) {
