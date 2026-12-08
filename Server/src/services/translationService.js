@@ -11,6 +11,8 @@
 
 const crypto = require('crypto');
 const { getTranslations, saveTranslations } = require('../lib/cmsStore');
+const { namesToArabic, protectNames, restoreNames, fixBrandSpelling } = require('../lib/arabicNames');
+const { unitTitleToArabic } = require('../lib/unitTitleArabic');
 
 const LANGS = new Set(['ar', 'en']);
 const ARABIC = /[؀-ۿݐ-ݿﭐ-﷿ﹰ-﻿]/;
@@ -29,19 +31,8 @@ const BRAND_AR = [
   [/\bPrime Hospitality\b/g, 'برايم للضيافة'],
 ];
 
-/**
- * Sent to Google on their own, brand names come back as literal words ("Prime Inn" → "رئيس الوزراء نزل").
- * So they are put into Arabic before translating; a bare "Prime" becomes برايم too.
- */
-const BRAND_BEFORE = [...BRAND_AR, [/\bPRIME\b|\bPrime\b/g, 'برايم']];
-function brandsToArabic(text) {
-  let out = text;
-  for (const [re, ar] of BRAND_BEFORE) out = out.replace(re, ar);
-  return out;
-}
-
-// v2 in the key: entries saved before brand protection are never used again.
-const idOf = (lang, text) => crypto.createHash('sha1').update(`${lang}\u0000v2\u0000${text}`).digest('hex');
+// v3 in the key: entries saved before the property and place names were fixed are never used again.
+const idOf = (lang, text) => crypto.createHash('sha1').update(`${lang}\u0000v3\u0000${text}`).digest('hex');
 const clean = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
 
 /** Does this text need translating into `to`? */
@@ -106,7 +97,10 @@ function engine() {
 
 function finish(translated, to) {
   let out = String(translated || '').trim();
-  if (to === 'ar') for (const [re, ar] of BRAND_AR) out = out.replace(re, ar);
+  if (to === 'ar') {
+    for (const [re, ar] of BRAND_AR) out = out.replace(re, ar);
+    out = fixBrandSpelling(namesToArabic(out));
+  }
   return out;
 }
 
@@ -163,13 +157,27 @@ async function translateTexts(texts, to) {
     }
   }
 
-  let missing = [...todo.entries()].filter(([id]) => !found.has(id));
-  // Brand names first; what is then already all Arabic (e.g. "Prime Inn") needs no engine at all.
-  const prepared = new Map(missing.map(([id, s]) => [id, to === 'ar' ? brandsToArabic(s) : s]));
+  // Unit names are built from a fixed word list, so every unit reads the same way.
   if (to === 'ar') {
-    const direct = missing.filter(([id]) => (prepared.get(id).match(LATIN) || []).length < 2);
+    for (const [id, s] of todo) {
+      if (found.has(id)) continue;
+      const ar = unitTitleToArabic(s);
+      if (ar) {
+        found.set(id, ar);
+        remember(id, ar);
+      }
+    }
+  }
+
+  let missing = [...todo.entries()].filter(([id]) => !found.has(id));
+  // The company's names are swapped for codes the engine leaves alone and put back in Arabic after;
+  // a text that is only names (e.g. "Prime Select Zamalek Central") needs no engine at all.
+  const prepared = new Map(missing.map(([id, s]) => [id, to === 'ar' ? protectNames(s) : { text: s, values: [] }]));
+  const putBack = (id, text) => fixBrandSpelling(restoreNames(text, prepared.get(id).values));
+  if (to === 'ar') {
+    const direct = missing.filter(([id]) => (prepared.get(id).text.replace(/\[\[\d+\]\]/g, '').match(LATIN) || []).length < 2);
     if (direct.length) {
-      const rows = direct.map(([id, s]) => ({ id, lang: to, source: s, translated: finish(prepared.get(id), to), provider: 'brand' }));
+      const rows = direct.map(([id, s]) => ({ id, lang: to, source: s, translated: putBack(id, finish(prepared.get(id).text, to)), provider: 'brand' }));
       for (const row of rows) {
         found.set(row.id, row.translated);
         remember(row.id, row.translated);
@@ -181,8 +189,8 @@ async function translateTexts(texts, to) {
   const chars = missing.reduce((n, [, s]) => n + s.length, 0);
   if (missing.length && takeBudget(chars)) {
     try {
-      const { results, provider } = await runBatches(missing.map(([id]) => prepared.get(id)), to);
-      const rows = missing.map(([id, s], i) => ({ id, lang: to, source: s, translated: results[i] || s, provider }));
+      const { results, provider } = await runBatches(missing.map(([id]) => prepared.get(id).text), to);
+      const rows = missing.map(([id, s], i) => ({ id, lang: to, source: s, translated: results[i] ? putBack(id, results[i]) : s, provider }));
       for (const row of rows) {
         found.set(row.id, row.translated);
         remember(row.id, row.translated);

@@ -15,8 +15,8 @@ const BASE = apiBase(import.meta.env.VITE_API_URL);
 const ARABIC = /[؀-ۿݐ-ݿﭐ-﷿ﹰ-﻿]/;
 const SKIP_TAGS = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'CODE', 'PRE', 'TEXTAREA', 'SVG', 'IFRAME', 'TEMPLATE']);
 const ATTRS = ['placeholder', 'title', 'aria-label', 'alt'];
-// v2: brand names are kept as برايم … (v1 could hold Google's literal "Prime" translations)
-const STORE_KEY = 'prime.tr.ar.v2';
+// v3: property, place and unit names use the site's fixed Arabic (older copies are dropped)
+const STORE_KEY = 'prime.tr.ar.v3';
 const STORE_MAX = 4000;
 
 /** Text worth translating: has real words, no Arabic, and is not a number, price, email, phone or link. */

@@ -159,6 +159,9 @@ async function applyContentPatch({ force = false } = {}) {
     }
   }
 
+  // Descriptions name the property as it is called now (after the renames above), not the unit's old copy.
+  const currentNames = new Map((await store.listCompounds()).map((c) => [c.id, String(c.name || '').trim()]));
+
   for (const spec of content.UNITS) {
     const unit = bySlug.get(spec.slug);
     if (!unit) {
@@ -167,7 +170,8 @@ async function applyContentPatch({ force = false } = {}) {
     }
     const property = content.PROPERTIES[unit.compoundId] || { facilities: [], near: unit.destination || '' };
     try {
-      await store.updateUnit(unit.id, unitPatch(spec, property, unit.compound || ''));
+      const propertyName = currentNames.get(unit.compoundId) || property.name || unit.compound || '';
+      await store.updateUnit(unit.id, unitPatch(spec, property, propertyName));
       report.units += 1;
     } catch (err) {
       console.warn(`[content] unit ${spec.slug}:`, err.message);

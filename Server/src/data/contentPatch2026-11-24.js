@@ -13,7 +13,7 @@
 // destinations, Zamalek Central's 8 room types, Eastown's new room types (no owner initials).
 // v3 (2026-12-07): re-applied so the guest limits stick (the old server briefly overwrote them while the
 // new one started), plus the second round of corrections (Lotus / Arkadia names, balconies).
-const PATCH_ID = 'unit-content-2026-12-07';
+const PATCH_ID = 'unit-content-2026-12-08';
 
 const search = (q) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`;
 
