@@ -28,6 +28,10 @@ bootApp()
             // Small photos get Cloudinary's AI upscale; broken ones leave the gallery (once, in the background)
             .then(() => require('./services/photoEnhance').enhanceSmallPhotos())
             .catch((err) => console.warn('[photos] enhance failed:', err.message));
+          // Unit photos stay as uploaded (after a short wait, so a server still running during a deploy is gone)
+          require('./services/photoEnhance')
+            .restoreUnitPhotos()
+            .catch((err) => console.warn('[photos] unit originals failed:', err.message));
           require('./services/contentPatch')
             .applyContactNumbers()
             .catch((err) => console.warn('[content] contact numbers failed:', err.message));

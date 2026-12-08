@@ -301,4 +301,21 @@ function enhanceUploaded({ url, width, height }) {
   return better;
 }
 
-module.exports = { enhanceSmallPhotos, enhanceNewPhotos, enhanceInBackground, enhanceUploaded, imageSize, upscaled };
+/**
+ * Unit photos back to their Drive originals, on its own (2026-12-08). The first run of the upscale (which
+ * still included units) finished on the old server after the new one had already checked, so units kept
+ * upscaled copies. Waits a few minutes so a server still running during a deploy has stopped.
+ */
+const RESTORE_PATCH_ID = 'unit-photos-originals-2026-12-08';
+
+async function restoreUnitPhotos({ force = false, delayMs = 5 * 60 * 1000 } = {}) {
+  if (!force && (await store.isDataPatchApplied(RESTORE_PATCH_ID).catch(() => false))) return { id: RESTORE_PATCH_ID, skipped: true };
+  if (delayMs) await new Promise((r) => setTimeout(r, delayMs));
+  const report = { restored: 0, failed: [] };
+  await restoreUnitOriginals(report);
+  await store.markDataPatchApplied(RESTORE_PATCH_ID, { restored: report.restored, failed: report.failed.length });
+  console.log(`[photos] ${RESTORE_PATCH_ID}: ${report.restored} unit gallery(ies) back to their original photos`);
+  return { id: RESTORE_PATCH_ID, ...report };
+}
+
+module.exports = { enhanceSmallPhotos, enhanceNewPhotos, enhanceInBackground, enhanceUploaded, restoreUnitPhotos, imageSize, upscaled };
