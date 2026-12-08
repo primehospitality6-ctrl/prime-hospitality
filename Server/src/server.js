@@ -24,7 +24,10 @@ bootApp()
             .catch((err) => console.warn('[content] patch failed:', err.message))
             // After the content patch, which rewrites descriptions: any still naming a property by an old name
             .then(() => require('./services/contentPatch').applyDescriptionNames())
-            .catch((err) => console.warn('[content] description names failed:', err.message));
+            .catch((err) => console.warn('[content] description names failed:', err.message))
+            // Small photos get Cloudinary's AI upscale; broken ones leave the gallery (once, in the background)
+            .then(() => require('./services/photoEnhance').enhanceSmallPhotos())
+            .catch((err) => console.warn('[photos] enhance failed:', err.message));
           require('./services/contentPatch')
             .applyContactNumbers()
             .catch((err) => console.warn('[content] contact numbers failed:', err.message));

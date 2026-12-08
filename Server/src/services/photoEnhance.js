@@ -1,0 +1,184 @@
+/**
+ * Sharper photos (2026-12-08). Photos whose original is small (under 1,200 px on the long side) look
+ * blurry on large screens. Each one is served through Cloudinary's AI upscale (e_upscale, 4×):
+ *  - a photo already in Cloudinary gets e_upscale in its link;
+ *  - a small Google Drive photo is copied to Cloudinary once, then upscaled the same way.
+ * Photos Google cannot open at all are taken out of the gallery. Runs once (data_patches).
+ */
+
+const store = require('../lib/cmsStore');
+const { cloudinary, isCloudinaryConfigured } = require('../config/cloudinary');
+const { brokenReason } = require('../lib/googleDrive');
+
+const PATCH_ID = 'photo-enhance-2026-12-08';
+const SMALL = 1200; // long side, px
+const FOLDER = 'prime-hospitality/enhanced';
+
+const driveId = (url) => /lh3\.googleusercontent\.com\/d\/([\w-]+)/.exec(String(url))?.[1] || null;
+const isCloudinary = (url) => /^https:\/\/res\.cloudinary\.com\/[^/]+\/image\/upload\//.test(String(url));
+const isUpscaled = (url) => /\/upload\/(?:[^/]+\/)*e_upscale\b/.test(String(url));
+
+/** Width × height from the first bytes of a JPEG or PNG. */
+function imageSize(buf) {
+  if (!buf || buf.length < 24) return null;
+  if (buf[0] === 0x89 && buf[1] === 0x50) return { w: buf.readUInt32BE(16), h: buf.readUInt32BE(20) };
+  if (buf[0] !== 0xff || buf[1] !== 0xd8) return null;
+  let i = 2;
+  while (i + 9 < buf.length) {
+    if (buf[i] !== 0xff) {
+      i += 1;
+      continue;
+    }
+    const marker = buf[i + 1];
+    if (marker === 0xd8 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
+      i += 2;
+      continue;
+    }
+    const length = buf.readUInt16BE(i + 2);
+    if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) {
+      return { w: buf.readUInt16BE(i + 7), h: buf.readUInt16BE(i + 5) };
+    }
+    i += 2 + length;
+  }
+  return null;
+}
+
+/** The link to the photo as it was uploaded (no resizing). */
+function originalLink(url) {
+  const id = driveId(url);
+  if (id) return `https://lh3.googleusercontent.com/d/${id}=s0`;
+  if (isCloudinary(url)) return url.replace(/\/upload\/(?:[^/]+\/)*?(?=v\d+\/)/, '/upload/');
+  return null;
+}
+
+async function originalSize(url) {
+  const link = originalLink(url);
+  if (!link) return null;
+  try {
+    const res = await fetch(link, { headers: { Range: 'bytes=0-131071' }, signal: AbortSignal.timeout(20000) });
+    if (!res.ok) return null;
+    return imageSize(Buffer.from(await res.arrayBuffer()));
+  } catch {
+    return null;
+  }
+}
+
+/** e_upscale first, so any resizing the site adds later works on the sharp version. */
+function upscaled(url) {
+  return isUpscaled(url) ? url : url.replace('/upload/', '/upload/e_upscale/');
+}
+
+// The sizes the website asks for (Client/src/utils/img.js DEFAULT_WIDTHS and gallery thumbnails)
+const SITE_WIDTHS = [200, 400, 480, 640, 768, 960, 1080, 1440, 1920];
+
+/** The same link the website builds for one width. */
+function sizedLink(url, width) {
+  return url.replace(/\/upload\/((?:[a-z]{1,3}_[^/]+\/)*)/, (_m, existing) => `/upload/${existing}f_auto,q_auto,c_limit,w_${width}/`);
+}
+
+/**
+ * Cloudinary answers 423 ("processing") the first time an upscaled size is asked for. Ask for every
+ * size the website uses now, until each is ready, so no guest ever waits on one.
+ */
+async function warm(url) {
+  for (const link of [url, ...SITE_WIDTHS.map((w) => sizedLink(url, w))]) {
+    for (let attempt = 0; attempt < 12; attempt += 1) {
+      const res = await fetch(link, { signal: AbortSignal.timeout(60000) }).catch(() => null);
+      await res?.arrayBuffer().catch(() => null);
+      if (res?.ok) break;
+      await new Promise((r) => setTimeout(r, 5000));
+    }
+  }
+}
+
+/** Copy a Drive photo into Cloudinary (by link; Cloudinary downloads it) and return its upscaled link. */
+async function copyDriveToCloudinary(url) {
+  const id = driveId(url);
+  const result = await cloudinary.uploader.upload(`https://lh3.googleusercontent.com/d/${id}=s0`, {
+    folder: FOLDER,
+    public_id: `drive-${id}`,
+    overwrite: false,
+    resource_type: 'image',
+    type: 'upload',
+  });
+  return upscaled(result.secure_url);
+}
+
+/**
+ * What to do with one photo: { url } (keep, maybe a sharper link), or { drop: reason }.
+ * `cache` avoids doing the same photo twice (photos are shared between units).
+ */
+async function improve(url, cache, report) {
+  if (cache.has(url)) return cache.get(url);
+  let out = { url };
+  const id = driveId(url);
+  const size = await originalSize(url);
+  if (!size && id) {
+    const reason = await brokenReason(id);
+    if (reason) {
+      out = { drop: reason };
+      report.dropped.push(url);
+    }
+  } else if (size && Math.max(size.w, size.h) < SMALL) {
+    try {
+      if (isCloudinary(url)) out = { url: upscaled(url) };
+      else if (id) out = { url: await copyDriveToCloudinary(url) };
+      if (out.url !== url) {
+        await warm(out.url);
+        report.enhanced.push(`${size.w}x${size.h} ${url}`);
+      }
+    } catch (err) {
+      report.failed.push(`${url}: ${err.message}`);
+    }
+  }
+  cache.set(url, out);
+  return out;
+}
+
+async function pool(items, limit, fn) {
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(limit, items.length) }, async () => {
+      while (next < items.length) {
+        const i = next++;
+        await fn(items[i]);
+      }
+    })
+  );
+}
+
+async function enhanceSmallPhotos({ force = false } = {}) {
+  if (!force && (await store.isDataPatchApplied(PATCH_ID).catch(() => false))) return { id: PATCH_ID, skipped: true };
+  if (!isCloudinaryConfigured()) return { id: PATCH_ID, skipped: true, reason: 'Cloudinary not configured' };
+  const report = { enhanced: [], dropped: [], failed: [] };
+  const cache = new Map();
+
+  const compounds = await store.listCompounds();
+  const units = await store.listUnits();
+  const all = new Set();
+  for (const c of compounds) [c.image, ...(c.images || [])].filter(Boolean).forEach((u) => all.add(u));
+  for (const u of units) (u.images || []).filter(Boolean).forEach((src) => all.add(src));
+  await pool([...all], 6, (url) => improve(url, cache, report));
+
+  const swap = (list) => (list || []).map((u) => cache.get(u) || { url: u }).filter((r) => !r.drop).map((r) => r.url);
+  for (const c of compounds) {
+    const image = c.image ? cache.get(c.image)?.url || c.image : c.image;
+    const images = swap(c.images);
+    if (image !== c.image || JSON.stringify(images) !== JSON.stringify(c.images || [])) {
+      await store.updateCompound(c.id, { image, images }).catch((err) => report.failed.push(`${c.id}: ${err.message}`));
+    }
+  }
+  for (const u of units) {
+    const images = swap(u.images);
+    if (JSON.stringify(images) !== JSON.stringify(u.images || [])) {
+      await store.updateUnit(u.id, { images }).catch((err) => report.failed.push(`${u.slug}: ${err.message}`));
+    }
+  }
+
+  await store.markDataPatchApplied(PATCH_ID, { enhanced: report.enhanced.length, dropped: report.dropped.length, failed: report.failed.length });
+  console.log(`[photos] ${PATCH_ID}: ${report.enhanced.length} small photo(s) upscaled, ${report.dropped.length} broken photo(s) removed, ${report.failed.length} failed`);
+  if (report.failed.length) console.warn('[photos] failed:', report.failed.slice(0, 20).join(' | '));
+  return { id: PATCH_ID, ...report };
+}
+
+module.exports = { enhanceSmallPhotos, imageSize, upscaled };

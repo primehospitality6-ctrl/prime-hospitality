@@ -27,7 +27,16 @@ export default function Img({
       decoding={priority ? 'sync' : 'async'}
       referrerPolicy="no-referrer"
       className={className}
-      {...rest}
+      onError={(e) => {
+        // An AI-upscaled photo that Cloudinary has not finished yet: show the original instead.
+        const img = e.currentTarget;
+        if (img.src.includes('/e_upscale/')) {
+          img.srcset = (img.srcset || '').replaceAll('/e_upscale/', '/');
+          img.src = img.src.replace('/e_upscale/', '/');
+        }
+        rest.onError?.(e);
+      }}
+      {...Object.fromEntries(Object.entries(rest).filter(([k]) => k !== 'onError'))}
     />
   );
 }

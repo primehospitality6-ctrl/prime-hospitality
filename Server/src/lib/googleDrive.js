@@ -283,4 +283,5 @@ module.exports = {
   normalizeImageUrl,
   normalizeImageUrls,
   listFolderImages,
+  brokenReason,
 };
