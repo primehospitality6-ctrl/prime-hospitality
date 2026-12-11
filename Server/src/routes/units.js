@@ -198,6 +198,17 @@ router.get(
   })
 );
 
+/** The most guests any published stay takes: the top of the guest pickers in the search bars. */
+router.get(
+  '/guest-limit',
+  wrap(async (_req, res) => {
+    const items = await publicCatalog();
+    const maxGuests = items.reduce((max, l) => Math.max(max, Number(l.maxGuests) || occupancyMax(l.occupancies) || 0), 0);
+    res.set('Cache-Control', 'public, max-age=300, stale-while-revalidate=3600');
+    res.json({ maxGuests: maxGuests || 16 });
+  })
+);
+
 router.get(
   '/:slug/availability',
   wrap(async (req, res) => {

@@ -12,7 +12,7 @@ const TONES = ['night', 'gold', 'sand'];
 const POPUP_TRIGGERS = ['delay', 'scroll'];
 const POPUP_PAGES = ['all', 'home', 'listings', 'search'];
 const POPUP_FREQUENCIES = [0, 1, 7, 30];
-const SECTIONS = ['business', 'brands', 'announcement', 'popup', 'offers', 'home', 'layouts', 'pages', 'copy', 'seo', 'tracking', 'campaigns'];
+const SECTIONS = ['business', 'brands', 'announcement', 'popup', 'offers', 'home', 'layouts', 'pages', 'copy', 'seo', 'tracking', 'campaigns', 'emails'];
 
 /* ——— Page builder: each page is a stack of blocks (its built-in sections plus custom blocks) ——— */
 const LAYOUT_BUILTINS = {
@@ -31,7 +31,33 @@ const MAX_OFFERS = 30;
 const MAX_CONTACT_NUMBERS = 10;
 const MAX_BRANDS = 12;
 /** Admin-only sections, left out of the public site document */
-const PRIVATE_SECTIONS = ['campaigns'];
+const PRIVATE_SECTIONS = ['campaigns', 'emails'];
+
+/** What the booking confirmation email can show; each can be switched off in Admin › Business › Confirmation email. */
+const CONFIRMATION_FIELDS = [
+  'confirmationNumber',
+  'dates',
+  'photo',
+  'viewStay',
+  'property',
+  'destination',
+  'unit',
+  'guests',
+  'guestNames',
+  'nationality',
+  'rate',
+  'requests',
+  'stayTotal',
+  'cardCharged',
+  'address',
+  'houseRules',
+  'guestRegulations',
+  'policies',
+  'beforeArrival',
+  'refundPolicy',
+  'refundLink',
+  'contact',
+];
 
 const MAX_COPY_KEYS = 3000;
 
@@ -365,6 +391,7 @@ function defaultSite() {
     },
     tracking: { ga4Id: '' },
     campaigns: { links: [] },
+    emails: { confirmation: { show: Object.fromEntries(CONFIRMATION_FIELDS.map((k) => [k, true])) } },
     updatedAt: '',
   };
 }
@@ -577,6 +604,10 @@ const sanitizers = {
     };
   },
 
+  emails(v = {}) {
+    const show = v.confirmation?.show && typeof v.confirmation.show === 'object' ? v.confirmation.show : {};
+    return { confirmation: { show: Object.fromEntries(CONFIRMATION_FIELDS.map((k) => [k, show[k] !== false])) } };
+  },
   tracking(v = {}) {
     const ga4Id = str(v.ga4Id, 30).toUpperCase();
     return { ga4Id: /^G-[A-Z0-9]{4,20}$/.test(ga4Id) ? ga4Id : '' };
@@ -663,6 +694,7 @@ module.exports = {
   SEO_PAGES,
   LEGAL_PAGES,
   SECTIONS,
+  CONFIRMATION_FIELDS,
   defaultSite,
   normalizeSite,
   mergeSite,

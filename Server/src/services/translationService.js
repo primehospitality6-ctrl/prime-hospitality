@@ -223,4 +223,9 @@ async function setManualTranslation(source, to, translated) {
   return row;
 }
 
-module.exports = { translateTexts, needsTranslation, setManualTranslation, MAX_TEXT };
+/** Drop the in-memory copies (a name's Arabic changed; the saved ones that mention it are already gone). */
+function forgetMemory() {
+  memory.clear();
+}
+
+module.exports = { translateTexts, needsTranslation, setManualTranslation, forgetMemory, MAX_TEXT };

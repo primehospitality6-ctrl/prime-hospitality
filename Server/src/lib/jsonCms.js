@@ -363,6 +363,7 @@ async function createDestination(body) {
     s.destinations.push({
       id,
       name: body.name,
+      nameAr: String(body.nameAr || '').trim(),
       description: body.description || '',
       image: body.image || '',
       sortOrder: s.destinations.length,
@@ -381,7 +382,7 @@ async function updateDestination(id, body) {
   updateStore((s) => {
     const found = s.destinations.find((d) => d.id === id);
     if (!found) return s;
-    const fields = ['name', 'description', 'image', 'sortOrder', 'showOnHome', 'published', 'kwentraDestinationId'];
+    const fields = ['name', 'nameAr', 'description', 'image', 'sortOrder', 'showOnHome', 'published', 'kwentraDestinationId'];
     for (const key of fields) {
       if (body?.[key] !== undefined) found[key] = body[key];
     }
@@ -433,6 +434,7 @@ async function createCompound(body) {
     const compound = {
       id,
       name: body.name,
+      nameAr: String(body.nameAr || '').trim(),
       brand: body.brand || brandFromName(body.name),
       destinationId: body.destinationId || '',
       region: body.region || '',
@@ -463,6 +465,7 @@ async function updateCompound(id, body) {
     const oldName = String(found.name || '').trim();
     const fields = [
       'name',
+      'nameAr',
       'brand',
       'destinationId',
       'city',
@@ -731,6 +734,21 @@ async function saveTranslations(items) {
   });
 }
 
+async function deleteTranslationsMentioning(names) {
+  const list = (names || []).map((n) => String(n || '').trim().toLowerCase()).filter((n) => n.length >= 2);
+  let removed = 0;
+  updateStore((s) => {
+    for (const [id, t] of Object.entries(s.translations || {})) {
+      if (t.lang === 'ar' && !t.manual && list.some((n) => String(t.source || '').toLowerCase().includes(n))) {
+        delete s.translations[id];
+        removed += 1;
+      }
+    }
+    return s;
+  });
+  return removed;
+}
+
 async function listBookings() {
   return readStore().bookings;
 }
@@ -852,4 +870,5 @@ module.exports = {
   markDataPatchApplied,
   getTranslations,
   saveTranslations,
+  deleteTranslationsMentioning,
 };

@@ -12,6 +12,7 @@ import {
 import DateRangePicker, { formatStayDate } from '../ui/DateRangePicker';
 import { useLocale } from '../../context/LocaleContext';
 import { cn } from '../../utils/cn';
+import useGuestLimit from '../../hooks/useGuestLimit';
 
 function Dropdown({
   label,
@@ -115,6 +116,7 @@ export default function StaysFiltersBar({
   const { localeTag, t, term } = useLocale();
   const rootRef = useRef(null);
   const [openMenu, setOpenMenu] = useState(null);
+  const guestLimit = useGuestLimit();
 
   const properties = useMemo(() => destinations.flatMap((d) => d.projects || []), [destinations]);
   const destination = findDestination(destinations, filters.destination);
@@ -275,9 +277,10 @@ export default function StaysFiltersBar({
                 <span className="font-display text-3xl font-medium text-prime-ink">{filters.guests || t('filters.any')}</span>
                 <button
                   type="button"
-                  onClick={() => onChange({ guests: String(Math.min(12, Number(filters.guests || 0) + 1)) })}
+                  onClick={() => onChange({ guests: String(Math.min(guestLimit, Number(filters.guests || 0) + 1)) })}
+                  disabled={Number(filters.guests || 0) >= guestLimit}
                   aria-label={t('booking.increaseGuests')}
-                  className="grid h-10 w-10 place-items-center rounded-full border border-prime-line text-lg transition hover:border-prime-ink"
+                  className="grid h-10 w-10 place-items-center rounded-full border border-prime-line text-lg transition hover:border-prime-ink disabled:opacity-40"
                 >
                   +
                 </button>

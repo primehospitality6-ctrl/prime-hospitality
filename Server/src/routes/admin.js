@@ -207,6 +207,29 @@ router.delete(
   })
 );
 
+/**
+ * Destinations and properties have a name in English and in Arabic, both required. A save that
+ * changes either name checks both (the record's saved value counts for the one not sent).
+ */
+const ARABIC_LETTERS = /[\u0600-\u06FF]/;
+function nameError(body, current, what) {
+  const touches = !current || body.name !== undefined || body.nameAr !== undefined;
+  if (!touches) return '';
+  const en = String(body.name !== undefined ? body.name : current?.name || '').trim();
+  const ar = String(body.nameAr !== undefined ? body.nameAr : current?.nameAr || '').trim();
+  if (!en) return `Write the ${what} name in English.`;
+  if (ARABIC_LETTERS.test(en) || !/[A-Za-z]/.test(en)) return `The English name of the ${what} must be in English letters.`;
+  if (!ar) return `Write the ${what} name in Arabic.`;
+  if (!ARABIC_LETTERS.test(ar)) return `The Arabic name of the ${what} must be in Arabic letters.`;
+  return '';
+}
+const cleanNames = (body) => {
+  if (typeof body.name === 'string') body.name = body.name.trim();
+  if (typeof body.nameAr === 'string') body.nameAr = body.nameAr.trim();
+  return body;
+};
+const namesChanged = (before, after) => require('../services/customNames').changed(before, after).catch(() => {});
+
 /* ——— Destinations (top of the inventory layering) ——— */
 router.get(
   '/destinations',
@@ -220,10 +243,12 @@ router.post(
   '/destinations',
   requireAdmin,
   wrap(async (req, res) => {
-    const body = req.body || {};
-    if (!body.name) return res.status(400).json({ error: 'name is required' });
+    const body = cleanNames(req.body || {});
+    const problem = nameError(body, null, 'destination');
+    if (problem) return res.status(400).json({ error: problem });
     // Added by hand: the Kwentra sync must never remove it, even before anything is in it.
     const item = await createDestination({ ...body, createdBy: 'admin' });
+    await namesChanged(null, item);
     res.status(201).json({ item });
   })
 );
@@ -242,8 +267,14 @@ router.patch(
   '/destinations/:id',
   requireAdmin,
   wrap(async (req, res) => {
-    const item = await updateDestination(req.params.id, req.body || {});
+    const body = cleanNames(req.body || {});
+    const current = (await listDestinations()).find((d) => d.id === req.params.id);
+    if (!current) return res.status(404).json({ error: 'Destination not found' });
+    const problem = nameError(body, current, 'destination');
+    if (problem) return res.status(400).json({ error: problem });
+    const item = await updateDestination(req.params.id, body);
     if (!item) return res.status(404).json({ error: 'Destination not found' });
+    await namesChanged(current, item);
     res.json({ item });
   })
 );
@@ -363,10 +394,12 @@ router.post(
   '/compounds',
   requireAdmin,
   wrap(async (req, res) => {
-    const body = req.body || {};
-    if (!body.name) return res.status(400).json({ error: 'name is required' });
+    const body = cleanNames(req.body || {});
+    const problem = nameError(body, null, 'property');
+    if (problem) return res.status(400).json({ error: problem });
     const photoWarning = await fillDrivePhotos(body);
     const item = await createCompound(body);
+    await namesChanged(null, item);
     require('../services/photoEnhance').enhanceInBackground('compound', item?.id, []);
     res.status(201).json({ item, photoWarning });
   })
@@ -386,13 +419,16 @@ router.patch(
   '/compounds/:id',
   requireAdmin,
   wrap(async (req, res) => {
-    const body = req.body || {};
+    const body = cleanNames(req.body || {});
     const current = (await listCompounds()).find((c) => c.id === req.params.id);
     if (!current) return res.status(404).json({ error: 'Compound not found' });
+    const problem = nameError(body, current, 'property');
+    if (problem) return res.status(400).json({ error: problem });
     // A Drive folder link saved without photos loads them, like a unit's gallery
     const photoWarning = await fillDrivePhotos(body, current);
     const item = await updateCompound(req.params.id, body);
     if (!item) return res.status(404).json({ error: 'Compound not found' });
+    await namesChanged(current, item);
     // New photos: small ones upscaled, broken ones removed (in the background)
     require('../services/photoEnhance').enhanceInBackground('compound', item.id, [current.image, ...(current.images || [])]);
     res.json({ item, photoWarning });
@@ -608,6 +644,17 @@ router.put(
       return res.status(400).json({ error: `Send at least one of: ${SECTIONS.join(', ')}` });
     }
     res.json({ site: await saveSite(body) });
+  })
+);
+
+/* ——— Booking confirmation email: preview with the choices being edited ——— */
+router.post(
+  '/email-preview/confirmation',
+  requireAdmin,
+  wrap(async (req, res) => {
+    const { previewConfirmation } = require('../services/emailService');
+    const show = req.body?.show && typeof req.body.show === 'object' ? req.body.show : undefined;
+    res.json(await previewConfirmation({ locale: req.body?.locale, show }));
   })
 );
 

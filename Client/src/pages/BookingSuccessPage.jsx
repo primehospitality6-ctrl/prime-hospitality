@@ -7,6 +7,7 @@ import Wordmark from '../components/ui/Wordmark';
 import { useCurrency } from '../context/CurrencyContext';
 import { useLocale } from '../context/LocaleContext';
 import { formatIsoDate } from '../components/booking/bookingUtils';
+import CarRentalPopup from '../components/booking/CarRentalPopup';
 
 function readSummary(state, voucher) {
   if (state?.booking) return state;
@@ -124,6 +125,7 @@ export default function BookingSuccessPage() {
         </div>
       </main>
       <Footer />
+      <CarRentalPopup bookingKey={voucher} />
     </div>
   );
 }

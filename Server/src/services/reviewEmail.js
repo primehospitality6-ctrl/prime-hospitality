@@ -94,8 +94,15 @@ async function sendReviewRequest(booking, link) {
   const locale = booking.locale === 'ar' ? 'ar' : 'en';
   const copy = COPY[locale];
   const context = await confirmationContext(booking).catch(() => ({}));
-  const place = booking.property || booking.listingTitle || 'Prime Hospitality';
-  const unitName = context.unitName && context.unitName !== place ? context.unitName : '';
+  const english = booking.property || booking.listingTitle || 'Prime Hospitality';
+  const rawUnit = context.unitName && context.unitName !== english ? context.unitName : '';
+  // In Arabic, the property and unit read in Arabic too (the staff's Arabic names, then the site's translation)
+  let place = english;
+  let unitName = rawUnit;
+  if (locale === 'ar') {
+    const { translateTexts } = require('./translationService');
+    [place, unitName] = await translateTexts([english, rawUnit], 'ar').catch(() => [english, rawUnit]);
+  }
   const from = env('SMTP_FROM', 'MAIL_FROM') || env('SMTP_USER', 'MAIL_USER');
   const html = buildReviewRequestHtml(booking, { link, place, unitName, image: context.image || '' });
   const text = [copy.dear(firstName(booking) || copy.guest), '', copy.lede(place), '', `${copy.button}: ${link}`, '', copy.thanks].join('\n');

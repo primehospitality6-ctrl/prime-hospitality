@@ -4,6 +4,7 @@ import { AdminPageHeader, MoveButtons, reorderList } from '../../components/admi
 import { Card, Field, SaveBar, useSiteSection, useToast } from '../../components/admin/kit';
 import { useSite } from '../../context/SiteContext';
 import { brand, phoneLines, whatsappLines } from '../../theme/brand';
+import ConfirmationEmailCard from '../../components/admin/ConfirmationEmailCard';
 
 const CONTACT = [
   ['name', 'Business name', 'Prime Hospitality'],
@@ -107,10 +108,10 @@ function NumbersCard({ title, description, addLabel, emptyText, items, withDispl
       )}
       <button
         type="button"
-        onClick={addRule}
+        onClick={() => onChange([...items, blank])}
         className="mt-3 flex w-full items-center justify-center gap-2 border border-dashed border-prime-line py-3 text-sm font-semibold text-prime-ink hover:border-prime-gold hover:bg-prime-sand/40"
       >
-        <Plus size={16} /> Add a new {addLabel}
+        <Plus size={16} /> {addLabel}
       </button>
     </Card>
   );
@@ -184,21 +185,21 @@ function RulesCard({ title, description, emptyText, rules, onChange, addLabel = 
 export default function AdminBusinessPage() {
   const toast = useToast();
   const { replace } = useSite();
-  const { draft, setDraft, dirty, saving, error, save, discard, loaded } = useSiteSection(api, 'business', replace);
+  const { draft, setDraft, dirty, saving, error, save, discard, loaded } = useSiteSection(api, ['business', 'emails'], replace);
 
   function set(key, value) {
     setDraft((d) => ({ ...d, business: { ...d.business, [key]: value } }));
   }
 
   async function onSave() {
-    if (await save()) toast.success('Business info saved — live on the website.');
+    if (await save()) toast.success('Saved — live on the website and in new booking emails.');
   }
 
   return (
     <div>
       <AdminPageHeader
         title="Business info"
-        lede="Contact details, social links, house rules and guest regulations used across the website. Leave a contact field empty to keep the built-in value."
+        lede="Contact details, social links, house rules and guest regulations used across the website, and what the booking confirmation email shows. Leave a contact field empty to keep the built-in value."
       />
       {error ? <p className="mb-4 border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p> : null}
       {!loaded ? (
@@ -275,6 +276,10 @@ export default function AdminBusinessPage() {
               rules={draft.business.policies || []}
               onChange={(next) => set('policies', next)}
               addLabel="policy"
+            />
+            <ConfirmationEmailCard
+              show={draft.emails?.confirmation?.show || {}}
+              onChange={(show) => setDraft((d) => ({ ...d, emails: { ...d.emails, confirmation: { ...d.emails?.confirmation, show } } }))}
             />
           </div>
           <Card title="Live on the site" className="h-fit">

@@ -14,10 +14,13 @@ const DETAIL_FIELDS = [
   ['factSheetUrl', 'Fact sheet link (staff only)', 'https://…'],
 ];
 
-const BASIC_KEYS = ['name', 'destinationId', 'brand', 'city', 'image', 'showOnHome', 'published', 'kwentraProjectId', 'kwentraTenantId', 'paymobIntegrationId'];
+const ARABIC = /[\u0600-\u06FF]/;
+
+const BASIC_KEYS = ['name', 'nameAr', 'destinationId', 'brand', 'city', 'image', 'showOnHome', 'published', 'kwentraProjectId', 'kwentraTenantId', 'paymobIntegrationId'];
 
 const EMPTY = {
   name: '',
+  nameAr: '',
   destinationId: '',
   brand: '',
   city: '',
@@ -97,7 +100,10 @@ function PropertyEditor({ open, property, destinations, unitCount, defaults, onC
   }
 
   async function save() {
-    if (!form.name.trim()) return toast.error('Give the property a name.');
+    if (!form.name.trim()) return toast.error('Write the property name in English.');
+    if (ARABIC.test(form.name)) return toast.error('The English name must be in English letters.');
+    if (!String(form.nameAr || '').trim()) return toast.error('Write the property name in Arabic.');
+    if (!ARABIC.test(form.nameAr)) return toast.error('The Arabic name must be in Arabic letters.');
     if (!form.destinationId) return toast.error('Choose a destination.');
     setBusy(true);
     try {
@@ -162,8 +168,11 @@ function PropertyEditor({ open, property, destinations, unitCount, defaults, onC
 
         <section className="grid gap-4 sm:grid-cols-2">
           <h3 className="text-[11px] font-semibold uppercase tracking-[0.18em] sm:col-span-2">Basics</h3>
-          <Field label="Name" className="sm:col-span-2">
-            <input className="prime-input" value={form.name} placeholder="e.g. Prime Residence Mivida" onChange={(e) => set({ name: e.target.value })} />
+          <Field label="Name in English *">
+            <input className="prime-input" dir="ltr" required value={form.name} placeholder="e.g. Prime Residence Mivida" onChange={(e) => set({ name: e.target.value })} />
+          </Field>
+          <Field label="Name in Arabic *" hint="Shown when the website is in Arabic.">
+            <input className="prime-input text-right" dir="rtl" lang="ar" required value={form.nameAr || ''} placeholder="مثال: برايم ريزيدنس ميفيدا" onChange={(e) => set({ nameAr: e.target.value })} />
           </Field>
           <Field label="Destination">
             <select className="prime-input" value={form.destinationId || ''} onChange={(e) => set({ destinationId: e.target.value })}>
@@ -439,6 +448,7 @@ export default function AdminCompoundsPage() {
                         </span>
                         <span className="min-w-0">
                           <span className="block font-medium hover:underline">{c.name}</span>
+                          <span className={c.nameAr ? 'block text-xs text-prime-muted' : 'block text-xs text-amber-700'}><bdi>{c.nameAr || 'Arabic name missing'}</bdi></span>
                           <span className="block text-xs text-prime-muted">{[c.brand ? `Prime ${c.brand}` : '', c.city].filter(Boolean).join(' · ')}</span>
                         </span>
                       </button>

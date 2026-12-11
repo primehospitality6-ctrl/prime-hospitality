@@ -318,6 +318,7 @@ async function createDestination(body) {
   const item = {
     id,
     name: body.name,
+    nameAr: body.nameAr || '',
     description: body.description || '',
     image: body.image || '',
     sortOrder: all.length,
@@ -333,7 +334,7 @@ async function updateDestination(id, body) {
   const current = await findDestination(id);
   if (!current) return null;
   const next = { ...current };
-  for (const key of ['name', 'description', 'image', 'sortOrder', 'showOnHome', 'published', 'kwentraDestinationId']) {
+  for (const key of ['name', 'nameAr', 'description', 'image', 'sortOrder', 'showOnHome', 'published', 'kwentraDestinationId']) {
     if (body?.[key] !== undefined) next[key] = body[key];
   }
   const row = await updateRow('destinations', id, destinationToRow(next));
@@ -407,6 +408,7 @@ async function createCompound(body) {
   const item = await linkCompound({
     id,
     name: body.name,
+    nameAr: body.nameAr || '',
     brand: body.brand || brandFromName(body.name),
     destinationId: body.destinationId || '',
     region: body.region || '',
@@ -429,6 +431,7 @@ async function updateCompound(id, body) {
   const next = { ...current };
   const fields = [
     'name',
+    'nameAr',
     'brand',
     'destinationId',
     'city',
@@ -677,6 +680,15 @@ async function saveTranslations(items) {
   }
 }
 
+/** Forget automatic Arabic translations that mention any of these names (staff changed their Arabic). */
+async function deleteTranslationsMentioning(names) {
+  const list = [...new Set((names || []).map((n) => String(n || '').trim()).filter((n) => n.length >= 2))];
+  if (!list.length) return 0;
+  const patterns = list.map((n) => `%${n.replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
+  const result = await query("delete from translations where lang = 'ar' and manual = false and source ilike any($1)", [patterns]);
+  return result.rowCount || 0;
+}
+
 /* ——— Guest reviews ——— */
 const reviewFromRow = (r) =>
   r && {
@@ -878,6 +890,7 @@ module.exports = {
   markDataPatchApplied,
   getTranslations,
   saveTranslations,
+  deleteTranslationsMentioning,
   applySchema,
   seedIfEmpty,
   DEFAULT_SLIDESHOW,

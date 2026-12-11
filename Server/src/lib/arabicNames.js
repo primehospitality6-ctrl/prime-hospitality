@@ -18,6 +18,7 @@ const NAMES = [
   ['Prime Inn', 'برايم إن'],
 
   // Destinations as named on the website
+  ['Old Cairo Nile View', 'مصر القديمة على النيل'],
   ['Cairo Nile View', 'القاهرة على النيل'],
   ['Kattameya New Cairo', 'القطامية، القاهرة الجديدة'],
 
@@ -45,6 +46,7 @@ const NAMES = [
   ['One Kattameya', 'وان القطامية'],
   ['Eastown Sodic', 'إيستاون سوديك'],
   ['Sodic Eastown', 'سوديك إيستاون'],
+  ['Eastown', 'إيستاون'],
   ['Sodic Villette', 'سوديك فيليت'],
   ['West Sodic', 'ويست سوديك'],
   ['Marvel City', 'مارفل سيتي'],
@@ -108,6 +110,13 @@ const NAMES = [
   ['6 of October', 'السادس من أكتوبر'],
   ['5th Settlement', 'التجمع الخامس'],
   ['Heliopolis and Nasr City', 'مصر الجديدة ومدينة نصر'],
+  ['Heliopolis & Nasr City', 'مصر الجديدة ومدينة نصر'],
+  ['Mohandseen & Downtown', 'المهندسين ووسط البلد'],
+  ['Old Cairo', 'مصر القديمة'],
+  ['East Cairo', 'شرق القاهرة'],
+  ['West Cairo', 'غرب القاهرة'],
+  ['Downtown', 'وسط البلد'],
+  ['Mohandseen', 'المهندسين'],
   ['Ras El Hekma', 'رأس الحكمة'],
   ['Ras ElHekma', 'رأس الحكمة'],
   ['North Coast', 'الساحل الشمالي'],
@@ -129,10 +138,33 @@ const NAMES = [
 
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+const toRule = ([en, ar]) => [new RegExp(`(?<![A-Za-z0-9])${escape(en)}(?![A-Za-z0-9])`, 'gi'), ar, en];
+
 // Longest first, whole words only, any letter case.
-const RULES = NAMES.slice()
+let RULES = NAMES.slice()
   .sort((a, b) => b[0].length - a[0].length)
-  .map(([en, ar]) => [new RegExp(`(?<![A-Za-z0-9])${escape(en)}(?![A-Za-z0-9])`, 'gi'), ar]);
+  .map(toRule);
+
+/** Arabic names typed by staff for destinations and properties: [[English, Arabic], …] */
+let CUSTOM = [];
+
+/**
+ * Use the staff's Arabic for these names. They win over the built-in list above (a longer name is
+ * still matched before a shorter one, so "Prime Residence Arkadia" goes before "Prime Residence").
+ */
+function setCustomNames(pairs) {
+  const seen = new Set();
+  CUSTOM = (pairs || [])
+    .map(([en, ar]) => [String(en || '').trim(), String(ar || '').trim()])
+    .filter(([en, ar]) => en && ar && /[A-Za-z]/.test(en) && !seen.has(en.toLowerCase()) && seen.add(en.toLowerCase()));
+  const custom = new Set(CUSTOM.map(([en]) => en.toLowerCase()));
+  RULES = [...CUSTOM, ...NAMES.filter(([en]) => !custom.has(en.toLowerCase()))]
+    .sort((a, b) => b[0].length - a[0].length)
+    .map(toRule);
+  return CUSTOM;
+}
+
+const customNames = () => CUSTOM.slice();
 
 /** Put the company's names into Arabic; the rest of the text is left as it is. */
 function namesToArabic(text) {
@@ -178,4 +210,4 @@ function fixBrandSpelling(text) {
   return out;
 }
 
-module.exports = { namesToArabic, protectNames, restoreNames, fixBrandSpelling, NAMES };
+module.exports = { namesToArabic, protectNames, restoreNames, fixBrandSpelling, setCustomNames, customNames, NAMES };

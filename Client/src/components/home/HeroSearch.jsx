@@ -6,6 +6,7 @@ import DateRangePicker from '../ui/DateRangePicker';
 import { useLocale } from '../../context/LocaleContext';
 import api from '../../api/client';
 import { cn } from '../../utils/cn';
+import useGuestLimit from '../../hooks/useGuestLimit';
 
 const isAfterDay = (a, b) => {
   const sa = new Date(a.getFullYear(), a.getMonth(), a.getDate()).getTime();
@@ -65,6 +66,7 @@ export default function HeroSearch() {
   const projectMenuRef = useRef(null);
   const guestMenuRef = useRef(null);
   const [destinations, setDestinations] = useState([]);
+  const guestLimit = useGuestLimit();
   const [criteria, setCriteria] = useState({
     project: '',
     destinationId: '',
@@ -207,9 +209,10 @@ export default function HeroSearch() {
               <span className="font-display text-4xl font-extralight tabular-nums">{criteria.guests}</span>
               <button
                 type="button"
-                onClick={() => setCriteria((c) => ({ ...c, guests: Math.min(16, c.guests + 1) }))}
+                onClick={() => setCriteria((c) => ({ ...c, guests: Math.min(guestLimit, c.guests + 1) }))}
+                disabled={criteria.guests >= guestLimit}
                 aria-label="More guests"
-                className="grid h-11 w-11 place-items-center rounded-full border border-prime-line transition hover:border-prime-ink"
+                className="grid h-11 w-11 place-items-center rounded-full border border-prime-line transition hover:border-prime-ink disabled:opacity-40"
               >
                 <Plus size={16} strokeWidth={1.5} />
               </button>

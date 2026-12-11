@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
 import { apiBase } from '../api/client';
 import { useLocale } from '../context/LocaleContext';
+import { customArabic, loadCustomNames } from '../i18n/customNames';
 
 /**
  * Arabic everywhere, automatically. While the site is in Arabic, every visible text, placeholder,
@@ -124,7 +125,8 @@ function translateTextNode(node) {
   if (!wanted(source)) return;
   if (node.parentElement && excluded(node.parentElement)) return;
   const key = source.trim();
-  const tr = cache.get(key);
+  // A destination or property name: the Arabic staff typed for it, as it is
+  const tr = customArabic(key) || cache.get(key);
   if (tr) {
     const shown = keepSpaces(source, tr);
     originals.set(node, { source, shown });
@@ -142,7 +144,7 @@ function translateAttrs(el) {
     const kept = attrOriginals.get(el) || {};
     const source = kept[attr] && value === kept[`${attr}:shown`] ? kept[attr] : value;
     if (!wanted(source)) continue;
-    const tr = cache.get(source.trim());
+    const tr = customArabic(source) || cache.get(source.trim());
     if (tr) {
       kept[attr] = source;
       kept[`${attr}:shown`] = tr;
@@ -214,6 +216,19 @@ export default function AutoTranslate() {
     };
     onArrive = () => schedule(root);
     walk(root);
+    // Staff changed an Arabic name since this browser's last visit: drop translations made with the old one
+    loadCustomNames().then(({ changed }) => {
+      if (changed) {
+        cache.clear();
+        try {
+          localStorage.removeItem(STORE_KEY);
+        } catch {
+          /* ignore */
+        }
+        restore(root);
+      }
+      schedule(root);
+    });
     const observer = new MutationObserver((mutations) => {
       for (const m of mutations) {
         if (m.type === 'characterData') schedule(m.target);

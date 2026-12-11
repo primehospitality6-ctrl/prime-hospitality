@@ -8,6 +8,7 @@ function destinationFromRow(row) {
   return {
     id: row.id,
     name: row.name,
+    nameAr: row.name_ar || '',
     description: row.description || '',
     image: row.image || '',
     sortOrder: Number(row.sort_order) || 0,
@@ -22,6 +23,7 @@ function destinationToRow(item) {
   return {
     id: item.id,
     name: item.name,
+    name_ar: String(item.nameAr || '').trim(),
     description: item.description || '',
     image: item.image || '',
     sort_order: Number(item.sortOrder) || 0,
@@ -38,6 +40,7 @@ function compoundFromRow(row) {
   return {
     id: row.id,
     name: row.name,
+    nameAr: row.name_ar || '',
     brand: row.brand || '',
     destinationId: row.destination_id || '',
     region: row.region || '',
@@ -70,6 +73,7 @@ function compoundToRow(item) {
   return {
     id: item.id,
     name: item.name,
+    name_ar: String(item.nameAr || '').trim(),
     brand: item.brand || '',
     destination_id: item.destinationId || '',
     region: item.region || '',

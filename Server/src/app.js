@@ -135,6 +135,8 @@ function createApp() {
   // Convenience aliases from the integration brief
   app.post('/api/book-direct', require('./controllers/kwentraController').bookDirect);
   app.get('/api/availability', require('./controllers/kwentraController').getAvailability);
+  // Served to Google as https://www.stayatprime.com/sitemap.xml (Vercel passes it here)
+  app.get('/api/sitemap.xml', require('./routes/sitemap').sitemap);
 
   app.get('/api/pms/status', (_req, res) => {
     const kwentra = require('./services/kwentraService');

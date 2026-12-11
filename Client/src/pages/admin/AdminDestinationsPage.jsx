@@ -5,7 +5,8 @@ import api from '../../api/client';
 import { AdminPageHeader, ImageUploadField, MoveButtons, reorderList } from '../../components/admin/AdminUi';
 import { Badge, ConfirmDialog, Drawer, EmptyState, Field, Toggle, useToast } from '../../components/admin/kit';
 
-const EMPTY = { name: '', description: '', image: '', showOnHome: true, published: true, kwentraDestinationId: '' };
+const ARABIC = /[\u0600-\u06FF]/;
+const EMPTY = { name: '', nameAr: '', description: '', image: '', showOnHome: true, published: true, kwentraDestinationId: '' };
 
 function DestinationEditor({ open, destination, onClose, onSaved, onDelete, stats }) {
   const toast = useToast();
@@ -19,11 +20,15 @@ function DestinationEditor({ open, destination, onClose, onSaved, onDelete, stat
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));
 
   async function save() {
-    if (!form.name.trim()) return toast.error('Give the destination a name.');
+    if (!form.name.trim()) return toast.error('Write the destination name in English.');
+    if (ARABIC.test(form.name)) return toast.error('The English name must be in English letters.');
+    if (!String(form.nameAr || '').trim()) return toast.error('Write the destination name in Arabic.');
+    if (!ARABIC.test(form.nameAr)) return toast.error('The Arabic name must be in Arabic letters.');
     setBusy(true);
     try {
       const body = {
-        name: form.name,
+        name: form.name.trim(),
+        nameAr: String(form.nameAr || '').trim(),
         description: form.description,
         image: form.image,
         showOnHome: form.showOnHome,
@@ -74,9 +79,14 @@ function DestinationEditor({ open, destination, onClose, onSaved, onDelete, stat
           <Toggle checked={form.published} onChange={(published) => set({ published })} label="Published" hint="Shown in search filters" />
           <Toggle checked={form.showOnHome} onChange={(showOnHome) => set({ showOnHome })} label="Show on homepage" hint="Destination tiles section" />
         </div>
-        <Field label="Name">
-          <input className="prime-input" value={form.name} placeholder="e.g. North Coast" onChange={(e) => set({ name: e.target.value })} />
-        </Field>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Name in English *">
+            <input className="prime-input" dir="ltr" required value={form.name} placeholder="e.g. North Coast" onChange={(e) => set({ name: e.target.value })} />
+          </Field>
+          <Field label="Name in Arabic *" hint="Shown when the website is in Arabic.">
+            <input className="prime-input text-right" dir="rtl" lang="ar" required value={form.nameAr || ''} placeholder="مثال: الساحل الشمالي" onChange={(e) => set({ nameAr: e.target.value })} />
+          </Field>
+        </div>
         <Field label="Description">
           <textarea className="prime-input min-h-[90px]" value={form.description || ''} onChange={(e) => set({ description: e.target.value })} />
         </Field>
@@ -201,6 +211,7 @@ export default function AdminDestinationsPage() {
                         </span>
                         <span className="min-w-0">
                           <span className="block font-medium hover:underline">{d.name}</span>
+                          <span className={d.nameAr ? 'block text-xs text-prime-muted' : 'block text-xs text-amber-700'}><bdi>{d.nameAr || 'Arabic name missing'}</bdi></span>
                           <span className="line-clamp-1 block max-w-sm text-xs text-prime-muted">{d.description || 'No description'}</span>
                         </span>
                       </button>

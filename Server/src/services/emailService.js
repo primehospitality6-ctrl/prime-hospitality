@@ -146,7 +146,9 @@ function warm() {
 }
 
 function siteUrl() {
-  return String(process.env.PUBLIC_SITE_URL || 'https://www.stayatprime.com').replace(/\/$/, '');
+  // An old *.vercel.app address left in PUBLIC_SITE_URL is ignored: links go to the real domain.
+  const set = String(process.env.PUBLIC_SITE_URL || '').trim();
+  return (set && !/\.vercel\.app/i.test(set) ? set : 'https://www.stayatprime.com').replace(/\/$/, '');
 }
 
 function escapeHtml(value) {
@@ -285,6 +287,8 @@ function stayBand(copy, booking, locale) {
 }
 
 function buildConfirmationHtml(booking, context) {
+  // Admin › Business › Confirmation email can switch any part off
+  const on = (key) => (context.show || {})[key] !== false;
   const locale = booking.locale === 'ar' ? 'ar' : 'en';
   const copy = COPY[locale];
   const dir = locale === 'ar' ? 'rtl' : 'ltr';
@@ -321,25 +325,27 @@ function buildConfirmationHtml(booking, context) {
     ['requests', booking.notes],
     ['stayTotal', stayTotal],
     ['cardCharged', charged],
-  ].map(([key, value]) => [copy[key], value]);
+  ]
+    .filter(([key]) => on(key))
+    .map(([key, value]) => [copy[key], value]);
 
   const phone = business.phoneDisplay || business.phone || '';
   const supportEmail = business.email || 'hello@primehospitality.com';
   const listingHref = booking.slug ? `${siteUrl()}/listings/${encodeURIComponent(booking.slug)}` : '';
   const refundHref = `${siteUrl()}/terms`;
-  const photo = context.image || '';
-  const rules = context.houseRules || [];
-  const regulations = context.guestRegulations || [];
-  const policies = context.policies || [];
-  const refund = context.refundParagraphs || [];
+  const photo = on('photo') ? context.image || '' : '';
+  const rules = on('houseRules') ? context.houseRules || [] : [];
+  const regulations = on('guestRegulations') ? context.guestRegulations || [] : [];
+  const policies = on('policies') ? context.policies || [] : [];
+  const refund = on('refundPolicy') ? context.refundParagraphs || [] : [];
   const cancelLine = plan && plan.refundable === false ? copy.nonRefund : copy.freeCancel;
 
   const detail = rows.filter((row) => row[1] && ![copy.arrival, copy.departure, copy.nights].includes(row[0]));
   const logo = `${siteUrl()}/brand/logo-light.png`;
   // The property's own address and map link (not the company office).
-  const where = context.propertyAddress || [booking.property, booking.destination].filter(Boolean).join(', ');
+  const where = !on('address') ? '' : context.propertyAddress || [booking.property, booking.destination].filter(Boolean).join(', ');
   const mapHref = context.propertyMapsUrl || (where ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([booking.property, where].join(', '))}` : '');
-  const preheader = copy.preheader(booking.voucherNumber || '', formatDate(booking.arrivalDate, locale));
+  const preheader = copy.preheader(on('confirmationNumber') ? booking.voucherNumber || '' : '', formatDate(booking.arrivalDate, locale));
 
   return `<!DOCTYPE html>
 <html lang="${locale}" dir="${dir}">
@@ -364,7 +370,7 @@ function buildConfirmationHtml(booking, context) {
             </td>
           </tr>
           ${
-            booking.voucherNumber
+            booking.voucherNumber && on('confirmationNumber')
               ? `<tr>
             <td style="padding:26px 32px 0;text-align:center;">
               <p style="margin:0;font-family:${FONT};font-size:11px;font-weight:500;letter-spacing:${locale === 'ar' ? '0' : '0.32em'};text-transform:uppercase;color:${MUTED};">${escapeHtml(copy.confirmation)}</p>
@@ -373,11 +379,15 @@ function buildConfirmationHtml(booking, context) {
           </tr>`
               : ''
           }
-          <tr>
+          ${
+            on('dates')
+              ? `<tr>
             <td style="padding:0 20px;">
               ${stayBand(copy, booking, locale)}
             </td>
-          </tr>
+          </tr>`
+              : ''
+          }
           ${
             photo
               ? `<tr><td style="padding:22px 20px 0;line-height:0;"><img src="${escapeHtml(photo)}" alt="${escapeHtml(booking.roomType || booking.property || 'Prime Hospitality')}" width="560" style="display:block;width:100%;height:auto;border:0;" /></td></tr>`
@@ -386,9 +396,9 @@ function buildConfirmationHtml(booking, context) {
           <tr>
             <td style="padding:8px 32px 32px;text-align:${align};">
               <p style="margin:26px 0 0;font-family:${FONT};font-size:15px;font-weight:300;line-height:1.7;color:#58595B;text-align:${align};">${escapeHtml(copy.lede)}</p>
-              ${listingHref ? button(listingHref, copy.viewStay, locale) : ''}
-              ${sectionTitle(copy.yourStay, align)}
-              <table role="presentation" width="100%" cellspacing="0" cellpadding="0">${detailRows(detail, align, valueAlign)}</table>
+              ${listingHref && on('viewStay') ? button(listingHref, copy.viewStay, locale) : ''}
+              ${detail.length ? `${sectionTitle(copy.yourStay, align)}
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0">${detailRows(detail, align, valueAlign)}</table>` : ''}
               ${
                 where
                   ? `<p style="margin:18px 0 0;font-family:${FONT};font-size:14px;line-height:1.6;text-align:${align};"><span style="color:${MUTED};">${escapeHtml(copy.address)}</span><br/>${escapeHtml(where)}${mapHref ? `<br/><a href="${escapeHtml(mapHref)}" style="color:${GOLD};text-decoration:none;">${escapeHtml(copy.directions)}</a>` : ''}</p>`
@@ -409,8 +419,8 @@ function buildConfirmationHtml(booking, context) {
                   ? `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-top:12px;background:${MIST};"><tr><td style="padding:22px 20px;text-align:${align};">${sectionTitle(copy.policies, align).replace('margin:32px 0 14px', 'margin:0 0 14px')}<table role="presentation" width="100%" cellspacing="0" cellpadding="0">${bulletList(policies, align)}</table></td></tr></table>`
                   : ''
               }
-              ${sectionTitle(copy.before, align)}
-              <table role="presentation" width="100%" cellspacing="0" cellpadding="0">${bulletList([copy.late, copy.id, cancelLine], align)}</table>
+              ${on('beforeArrival') ? `${sectionTitle(copy.before, align)}
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0">${bulletList([copy.late, copy.id, cancelLine], align)}</table>` : ''}
               ${
                 refund.length
                   ? `${sectionTitle(copy.refundTitle, align)}${refund
@@ -421,12 +431,20 @@ function buildConfirmationHtml(booking, context) {
                       .join('')}`
                   : ''
               }
-              <p style="margin:8px 0 0;font-family:${FONT};font-size:14px;line-height:1.6;text-align:${align};">
+              ${
+                on('refundLink')
+                  ? `<p style="margin:8px 0 0;font-family:${FONT};font-size:14px;line-height:1.6;text-align:${align};">
                 <a href="${escapeHtml(refundHref)}" style="color:${GOLD};text-decoration:none;">${escapeHtml(copy.refundLink)}</a>
-              </p>
-              <p style="margin:28px 0 0;font-family:${FONT};font-size:13px;font-weight:300;line-height:1.6;color:${MUTED};text-align:${align};">
+              </p>`
+                  : ''
+              }
+              ${
+                on('contact')
+                  ? `<p style="margin:28px 0 0;font-family:${FONT};font-size:13px;font-weight:300;line-height:1.6;color:${MUTED};text-align:${align};">
                 ${escapeHtml(copy.questions)}${phone ? ` ${escapeHtml(copy.orCall)} ${escapeHtml(phone)}` : ''} · ${escapeHtml(supportEmail)}
-              </p>
+              </p>`
+                  : ''
+              }
             </td>
           </tr>
           <tr>
@@ -445,33 +463,35 @@ function buildConfirmationHtml(booking, context) {
 function buildConfirmationText(booking, context) {
   const locale = booking.locale === 'ar' ? 'ar' : 'en';
   const copy = COPY[locale];
+  const on = (key) => (context.show || {})[key] !== false;
+  const list = (key) => (on(key) ? context[key] || [] : []);
   const lines = [
     copy.dear(booking.primaryGuestName || ''),
     '',
     copy.lede,
     '',
-    booking.voucherNumber ? `${copy.confirmation}: ${booking.voucherNumber}` : '',
-    `${copy.property}: ${booking.property || booking.listingTitle || ''}`,
-    booking.destination ? `${copy.destination}: ${booking.destination}` : '',
-    context.unitName || booking.roomType ? `${copy.unit}: ${context.unitName || booking.roomType}` : '',
-    `${copy.arrival}: ${booking.arrivalDate} ${copy.from} ${clock(booking.checkInTime || '15:00')}`,
-    `${copy.departure}: ${booking.departureDate} ${copy.by} ${clock(booking.checkOutTime || '12:00')}`,
-    `${copy.stayTotal}: ${money(booking.rateAmount ?? booking.amount, booking.rateCurrency || 'USD')}`,
-    booking.chargeAmount ? `${copy.cardCharged}: ${money(booking.chargeAmount, booking.chargeCurrency || 'EGP')}` : '',
+    booking.voucherNumber && on('confirmationNumber') ? `${copy.confirmation}: ${booking.voucherNumber}` : '',
+    on('property') ? `${copy.property}: ${booking.property || booking.listingTitle || ''}` : '',
+    booking.destination && on('destination') ? `${copy.destination}: ${booking.destination}` : '',
+    (context.unitName || booking.roomType) && on('unit') ? `${copy.unit}: ${context.unitName || booking.roomType}` : '',
+    on('dates') ? `${copy.arrival}: ${booking.arrivalDate} ${copy.from} ${clock(booking.checkInTime || '15:00')}` : '',
+    on('dates') ? `${copy.departure}: ${booking.departureDate} ${copy.by} ${clock(booking.checkOutTime || '12:00')}` : '',
+    on('stayTotal') ? `${copy.stayTotal}: ${money(booking.rateAmount ?? booking.amount, booking.rateCurrency || 'USD')}` : '',
+    booking.chargeAmount && on('cardCharged') ? `${copy.cardCharged}: ${money(booking.chargeAmount, booking.chargeCurrency || 'EGP')}` : '',
     '',
-    context.houseRules?.length ? `${copy.houseRules}:` : '',
-    ...(context.houseRules || []).map((rule) => `- ${rule}`),
-    context.policies?.length ? `${copy.policies}:` : '',
-    ...(context.policies || []).map((rule) => `- ${rule}`),
-    context.guestRegulations?.length ? `${copy.regulations}:` : '',
-    ...(context.guestRegulations || []).map((rule) => `- ${rule}`),
+    list('houseRules').length ? `${copy.houseRules}:` : '',
+    ...list('houseRules').map((rule) => `- ${rule}`),
+    list('policies').length ? `${copy.policies}:` : '',
+    ...list('policies').map((rule) => `- ${rule}`),
+    list('guestRegulations').length ? `${copy.regulations}:` : '',
+    ...list('guestRegulations').map((rule) => `- ${rule}`),
     '',
-    copy.late,
-    copy.id,
-    context.planRefundable === false ? copy.nonRefund : copy.freeCancel,
-    ...(context.refundParagraphs || []),
+    on('beforeArrival') ? copy.late : '',
+    on('beforeArrival') ? copy.id : '',
+    on('beforeArrival') ? (context.planRefundable === false ? copy.nonRefund : copy.freeCancel) : '',
+    ...(on('refundPolicy') ? context.refundParagraphs || [] : []),
     '',
-    `${copy.refundLink}: ${siteUrl()}/terms`,
+    on('refundLink') ? `${copy.refundLink}: ${siteUrl()}/terms` : '',
     '— Prime Hospitality',
   ];
   return lines.filter((line) => line !== '').join('\n');
@@ -494,7 +514,7 @@ async function releaseSend(booking) {
   await query('update bookings set confirmation_email_sent_at = null where id = $1', [booking.id]).catch(() => {});
 }
 
-async function confirmationContext(booking) {
+async function confirmationContext(booking, { show } = {}) {
   const site = await getSite().catch(() => null);
   const listing = booking.slug || booking.listingId ? await findUnit(booking.slug || booking.listingId).catch(() => null) : null;
   const locale = booking.locale === 'ar' ? 'ar' : 'en';
@@ -519,7 +539,46 @@ async function confirmationContext(booking) {
     guestRegulations: ruleLines(business.guestRegulations, locale, maxGuests),
     refundParagraphs: plainParagraphs(refundSource),
     planRefundable: plan ? plan.refundable !== false : true,
+    // Which parts to include (Admin › Business › Confirmation email); a preview passes unsaved choices
+    show: show || site?.emails?.confirmation?.show || {},
   };
+}
+
+/**
+ * The confirmation email for a made-up booking at a real stay, so staff can see their choices
+ * before saving. `show` is the on/off map being edited.
+ */
+async function previewConfirmation({ locale = 'en', show } = {}) {
+  const { getPublicUnits } = require('../lib/cmsStore');
+  const units = await getPublicUnits({ publishedOnly: true }).catch(() => []);
+  const unit = units.find((u) => (u.images || []).length) || units[0] || {};
+  const day = (n) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+  const booking = {
+    locale: locale === 'ar' ? 'ar' : 'en',
+    primaryGuestName: locale === 'ar' ? 'أحمد علي' : 'Ahmed Ali',
+    voucherNumber: 'PH-000123',
+    slug: unit.slug || '',
+    listingId: unit.id || '',
+    property: unit.compound || 'Prime Residence',
+    destination: unit.destination || unit.region || '',
+    roomType: unit.title || '',
+    arrivalDate: day(14),
+    departureDate: day(17),
+    nights: 3,
+    adults: 2,
+    children: 1,
+    otherGuestNames: ['Sara Ali'],
+    nationality: 'EG',
+    ratePlanCode: 'RO',
+    ratePlanName: 'Room only',
+    notes: 'Late arrival, around 11 PM.',
+    rateAmount: 360,
+    rateCurrency: 'USD',
+    chargeAmount: 17640,
+    chargeCurrency: 'EGP',
+  };
+  const context = await confirmationContext(booking, { show });
+  return { subject: COPY[booking.locale].subject, html: buildConfirmationHtml(booking, context) };
 }
 
 /**
@@ -555,7 +614,7 @@ async function sendBookingConfirmation(booking) {
     }
     const locale = booking.locale === 'ar' ? 'ar' : 'en';
     const brandName = context.business.name || 'Prime Hospitality';
-    const subject = booking.voucherNumber
+    const subject = booking.voucherNumber && context.show?.confirmationNumber !== false
       ? `${COPY[locale].subject} — ${booking.property || booking.listingTitle || 'Prime Hospitality'} — ${booking.voucherNumber}`
       : COPY[locale].subject;
     await transport.sendMail({
@@ -666,4 +725,5 @@ module.exports = {
   sendStaffAlert,
   buildConfirmationHtml,
   confirmationContext,
+  previewConfirmation,
 };

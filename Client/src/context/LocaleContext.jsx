@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import { useLocation } from 'react-router-dom';
 import { findBrand, isPreviewFrame, useSite } from './SiteContext';
 import { setActiveLocale, translateTerm } from '../i18n/terms';
+import { customArabic, customEnglish, loadCustomNames } from '../i18n/customNames';
 
 /** Built-in guest copy; the admin can override any key per language (Website › Pages & text) */
 export const defaultCopy = {
@@ -542,6 +543,12 @@ export const defaultCopy = {
     'bs.paid': 'Total paid',
     'bs.browse': 'Browse more stays',
     'bs.home': 'Back home',
+    'car.eyebrow': 'Getting around',
+    'car.title': 'Need a car?',
+    'car.body': 'Rent a car for your stay with Hertz Egypt, our recommended car rental partner. See their cars and rates on hertz-eg.com.',
+    'car.cta': 'Rent a car',
+    'car.later': 'No thanks',
+    'car.close': 'Close',
   },
   ar: {
     'nav.home': 'الرئيسية',
@@ -1077,6 +1084,12 @@ export const defaultCopy = {
     'bs.paid': 'إجمالي المدفوع',
     'bs.browse': 'تصفح المزيد من الإقامات',
     'bs.home': 'العودة للرئيسية',
+    'car.eyebrow': 'التنقل',
+    'car.title': 'تحتاج سيارة؟',
+    'car.body': 'استأجر سيارة لإقامتك مع هيرتز مصر، شريكنا الموصى به لتأجير السيارات. تعرّف على السيارات والأسعار على hertz-eg.com.',
+    'car.cta': 'استأجر سيارة',
+    'car.later': 'لا، شكرًا',
+    'car.close': 'إغلاق',
   },
 };
 
@@ -1126,6 +1139,12 @@ export function LocaleProvider({ children }) {
     }
   }, [chosen]);
 
+  // The Arabic names staff typed for destinations and properties
+  const [namesReady, setNamesReady] = useState(0);
+  useEffect(() => {
+    loadCustomNames().then(() => setNamesReady((n) => n + 1));
+  }, []);
+
   const { site } = useSite();
   const overrides = site.copy;
   const brandItems = site.brands?.items;
@@ -1148,6 +1167,13 @@ export function LocaleProvider({ children }) {
   const term = useCallback(
     (value) => {
       if (value == null || value === '') return value;
+      if (locale === 'ar') {
+        const named = customArabic(value);
+        if (named) return named;
+      } else {
+        const named = customEnglish(value);
+        if (named) return named;
+      }
       const cms = findBrand(brandItems, value);
       if (locale === 'ar') {
         if (cms?.nameAr) return /^prime\s/i.test(String(value).trim()) ? `برايم ${cms.nameAr}` : cms.nameAr;
@@ -1160,7 +1186,9 @@ export function LocaleProvider({ children }) {
       }
       return translateTerm(value, 'en');
     },
-    [locale, brandItems]
+    // namesReady: render again once the typed names have loaded
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [locale, brandItems, namesReady]
   );
 
   const localeTag = locale === 'ar' ? 'ar-EG' : 'en-US';

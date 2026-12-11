@@ -135,6 +135,11 @@ export const api = {
     return cachedRequest('/api/content/exchange', {}, 60_000);
   },
 
+  /** { maxGuests }: the most guests any published stay takes */
+  getGuestLimit() {
+    return cachedRequest('/api/units/guest-limit', {}, 5 * 60_000);
+  },
+
   async getFeatured(limit = 8) {
     const featured = await this.getListings({ featured: true, limit });
     if (featured.items?.length) return featured;
@@ -290,6 +295,10 @@ export const api = {
   /** Send one or more whole sections: business, announcement, home, pages, copy, seo, tracking */
   adminSaveSite(sections) {
     return adminRequest('/api/admin/site', { method: 'PUT', body: sections });
+  },
+  /** { subject, html } of the booking confirmation email for a sample stay, with these parts shown */
+  adminPreviewConfirmation(locale, show) {
+    return adminRequest('/api/admin/email-preview/confirmation', { method: 'POST', body: { locale, show } });
   },
   adminGetContent() {
     return adminRequest('/api/admin/content');

@@ -11,7 +11,12 @@ export const brand = {
   logoDark: '/brand/logo-dark.png',
   logoMark: '/brand/logo-prime-mark.png',
   logoFull: '/brand/Hospitality.png',
-  domain: import.meta.env.VITE_SITE_URL || 'https://www.stayatprime.com',
+  // The site's one public address, used in every canonical and share link. An old *.vercel.app value
+  // left in VITE_SITE_URL is ignored, so Google is always pointed at www.stayatprime.com.
+  domain:
+    import.meta.env.VITE_SITE_URL && !/\.vercel\.app/i.test(import.meta.env.VITE_SITE_URL)
+      ? import.meta.env.VITE_SITE_URL
+      : 'https://www.stayatprime.com',
   colors: {
     white: '#FFFFFF',
     ink: '#231F20',

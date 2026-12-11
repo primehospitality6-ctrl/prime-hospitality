@@ -115,6 +115,9 @@ alter table units add column if not exists occupancies jsonb not null default '[
 alter table compounds add column if not exists kwentra_tenant_id text not null default '';
 -- The property's own Paymob integration (overrides the accountant's list in paymobIntegrations.js)
 alter table compounds add column if not exists paymob_integration_id text not null default '';
+-- Arabic names typed by staff (the website shows them in Arabic)
+alter table compounds add column if not exists name_ar text not null default '';
+alter table destinations add column if not exists name_ar text not null default '';
 
 create index if not exists compounds_destination_idx on compounds (destination_id);
 create index if not exists units_destination_idx on units (destination_id);

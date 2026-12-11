@@ -37,4 +37,13 @@ router.post('/translate', async (req, res, next) => {
   }
 });
 
+/**
+ * GET /api/i18n/names → { version, names: [[English, Arabic], …] }
+ * The Arabic names staff typed for destinations and properties; the website uses them as they are.
+ */
+router.get('/names', (_req, res) => {
+  res.set('Cache-Control', 'public, max-age=60');
+  res.json(require('../services/customNames').current());
+});
+
 module.exports = router;

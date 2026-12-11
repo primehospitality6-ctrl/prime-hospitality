@@ -1,0 +1,8 @@
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /checkout
+Disallow: /booking-success
+Disallow: /review/
+
+Sitemap: https://www.stayatprime.com/sitemap.xml

@@ -156,4 +156,5 @@ module.exports = {
   markDataPatchApplied: (...args) => backend().markDataPatchApplied(...args),
   getTranslations: (...args) => backend().getTranslations(...args),
   saveTranslations: (...args) => backend().saveTranslations(...args),
+  deleteTranslationsMentioning: (...args) => backend().deleteTranslationsMentioning(...args),
 };
