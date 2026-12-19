@@ -59,6 +59,41 @@ const PRICE_WINDOW_NIGHTS = 92;
  */
 const holdUntilPaid = () => envFlag('KWENTRA_HOLD_UNTIL_PAID');
 
+/** Run fn over the items, `limit` at a time. kwentraFetch still paces the calls to Kwentra's limit. */
+async function eachOf(items, limit, fn) {
+  const queue = [...items];
+  const worker = async () => {
+    while (queue.length) {
+      const item = queue.shift();
+      try {
+        await fn(item);
+      } catch (err) {
+        console.warn('[kwentra] sync step failed:', err.message);
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, queue.length) }, worker));
+}
+
+/** How many properties the sync reads from Kwentra at once */
+const TENANTS_AT_ONCE = 8;
+
+/** Room types and room rack per tenant, as last read. A room webhook or a catalogue run reads them again. */
+const roomLists = new Map();
+
+async function typesAndRack(tenantId, reuse) {
+  const key = String(tenantId);
+  const hit = roomLists.get(key);
+  if (reuse && hit && Date.now() - hit.at < 30 * 60_000) return hit.lists;
+  const lists = await Promise.all([
+    kwentra.listRoomTypes({ tenantId, fresh: true }),
+    kwentra.listRoomRack({ tenantId }),
+  ]);
+  // An empty rack is a failed read, not something to hold on to
+  if (lists[1].length) roomLists.set(key, { at: Date.now(), lists });
+  return lists;
+}
+
 function addDays(iso, n) {
   const d = new Date(`${iso}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + n);
@@ -785,6 +820,7 @@ async function pullWithRetry(label, fn, fail) {
  * A failed read keeps the previous calendar. It never leaves the type out of the next attempt.
  */
 async function refreshAvailabilitySnapshots(report, fail, onlyTenant = null) {
+  const started = Date.now();
   const from = localToday();
   const to = addCalendarMonths(from, AVAILABILITY_MONTHS);
   const compounds = await listCmsCompounds();
@@ -792,8 +828,17 @@ async function refreshAvailabilitySnapshots(report, fail, onlyTenant = null) {
   let refreshed = 0;
   let roomTypes = 0;
   let roomTypesExpected = 0;
-  for (const target of tenantTargets(compounds)) {
-    if (onlyTenant && String(target.tenantId) !== String(onlyTenant)) continue;
+  const targets = tenantTargets(compounds).filter((t) => !onlyTenant || String(t.tenantId) === String(onlyTenant));
+  const readProperty = async (target) => {
+    const reservationsRead = pullWithRetry(
+      `availability reservations — tenant ${target.tenantId}`,
+      () => kwentra.listBlockingReservations({ tenantId: target.tenantId, from, to }),
+      fail
+    );
+    const bookableRead = bookableRoomTypes(target.tenantId, { reuse: true }).then(
+      (bookable) => ({ bookable }),
+      (error) => ({ error })
+    );
     const rawRooms = (await pullWithRetry(
       `availability rooms — tenant ${target.tenantId}`,
       () => kwentra.listRooms({ tenantId: target.tenantId }),
@@ -803,12 +848,9 @@ async function refreshAvailabilitySnapshots(report, fail, onlyTenant = null) {
     const blocked = new Map(rooms.map((r) => [r.id, new Set()]));
     const roomTypeOf = new Map(rooms.map((r) => [r.id, r.roomTypeId || '']));
     let rackIds = null;
-    try {
-      const bookable = await bookableRoomTypes(target.tenantId);
-      rackIds = bookable.noWebsiteRates ? new Set() : bookable.ids;
-    } catch (err) {
-      fail(`room rack — tenant ${target.tenantId}`, err);
-    }
+    const { bookable, error } = await bookableRead;
+    if (error) fail(`room rack — tenant ${target.tenantId}`, error);
+    else rackIds = bookable.noWebsiteRates ? new Set() : bookable.ids;
     const typeIds = new Set();
     for (const room of rooms) {
       if (room.roomTypeId && (!rackIds || rackIds.has(room.roomTypeId))) typeIds.add(room.roomTypeId);
@@ -823,12 +865,17 @@ async function refreshAvailabilitySnapshots(report, fail, onlyTenant = null) {
     roomTypesExpected += typeIds.size;
     let authoritative = false;
 
-    for (const typeId of typeIds) {
-      const avail = await pullWithRetry(
-        `availability type ${typeId}`,
-        () => kwentra.getAvailability(typeId, { from, to, tenantId: target.tenantId, fresh: true }),
-        fail
-      );
+    const calendars = await Promise.all(
+      [...typeIds].map(async (typeId) => [
+        typeId,
+        await pullWithRetry(
+          `availability type ${typeId}`,
+          () => kwentra.getAvailability(typeId, { from, to, tenantId: target.tenantId, fresh: true }),
+          fail
+        ),
+      ])
+    );
+    for (const [typeId, avail] of calendars) {
       if (!avail) continue;
       authoritative = true;
       roomTypes += 1;
@@ -849,11 +896,7 @@ async function refreshAvailabilitySnapshots(report, fail, onlyTenant = null) {
       }
     }
 
-    const reservations = await pullWithRetry(
-      `availability reservations — tenant ${target.tenantId}`,
-      () => kwentra.listBlockingReservations({ tenantId: target.tenantId, from, to }),
-      fail
-    );
+    const reservations = await reservationsRead;
     if (reservations) {
       authoritative = true;
       for (const reservation of reservations) {
@@ -899,7 +942,8 @@ async function refreshAvailabilitySnapshots(report, fail, onlyTenant = null) {
       webhookInventory.set(inventoryKey, pushed);
     }
 
-    if (!authoritative) continue;
+    if (!authoritative) return;
+
 
     const roomIds = new Set([...rooms.map((r) => r.id), ...blocked.keys()]);
     for (const roomId of roomIds) {
@@ -911,7 +955,11 @@ async function refreshAvailabilitySnapshots(report, fail, onlyTenant = null) {
       );
       refreshed += 1;
     }
-  }
+  };
+  await eachOf(targets, TENANTS_AT_ONCE, (target) =>
+    readProperty(target).catch((err) => fail(`availability — tenant ${target.tenantId}`, err))
+  );
+  if (!onlyTenant) syncState.availabilitySeconds = Math.round((Date.now() - started) / 1000);
   report.availability = { units: refreshed, refreshed, roomTypes, roomTypesExpected, from, to };
   if (roomTypesExpected && roomTypes < roomTypesExpected) {
     console.warn(`[kwentra] availability incomplete — ${roomTypes}/${roomTypesExpected} room type(s). Previous calendars were kept.`);
@@ -2367,10 +2415,9 @@ function pricedRoomTypeIds(definitions) {
  * Throws when the rack cannot be read, so a failed call does not hide the site.
  * No Hotel Website rate is a normal skip: nothing new is published and nothing already listed is removed.
  */
-async function bookableRoomTypes(tenantId) {
-  const [rawTypes, rack, definitions] = await Promise.all([
-    kwentra.listRoomTypes({ tenantId, fresh: true }),
-    kwentra.listRoomRack({ tenantId }),
+async function bookableRoomTypes(tenantId, { reuse = false } = {}) {
+  const [[rawTypes, rack], definitions] = await Promise.all([
+    typesAndRack(tenantId, reuse),
     kwentra.rateDefinitions(tenantId),
   ]);
   if (!rack.length) {
@@ -2497,6 +2544,10 @@ async function syncTenant(target, compounds, report, fail) {
   const label = target.compounds.length ? target.compounds.map((c) => c.name).join(', ') : `tenant ${target.tenantId || '(default)'}`;
   let types;
   let rackIds;
+  const roomsRead = kwentra.listRooms({ tenantId: target.tenantId }).then(
+    (rooms) => ({ rooms }),
+    (error) => ({ error })
+  );
   try {
     const bookable = await bookableRoomTypes(target.tenantId);
     types = bookable.types;
@@ -2506,11 +2557,9 @@ async function syncTenant(target, compounds, report, fail) {
     return;
   }
   let rawRooms = [];
-  try {
-    rawRooms = (await kwentra.listRooms({ tenantId: target.tenantId })).map(normalizeRoom).filter((r) => r.id && r.number);
-  } catch (err) {
-    fail(`rooms — ${label}`, err);
-  }
+  const read = await roomsRead;
+  if (read.error) fail(`rooms — ${label}`, read.error);
+  else rawRooms = read.rooms.map(normalizeRoom).filter((r) => r.id && r.number);
   const roomsByType = groupRooms(rawRooms);
 
   const tenantOf = new Map(compounds.map((c) => [c.id, String(c.kwentraTenantId || '').trim()]));
@@ -2619,14 +2668,22 @@ async function discoverProperties(report, fail) {
   }
   if (!tenantIds.length) tenantIds = [kwentra.getTenantId()].filter(Boolean);
 
-  for (const tenantId of tenantIds) {
-    let company = null;
+  const companies = new Map();
+  await eachOf(tenantIds, TENANTS_AT_ONCE, async (tenantId) => {
     try {
-      company = await kwentra.getMainCompany(tenantId);
-    } catch (err) {
-      fail(`property ${tenantId}`, err);
+      companies.set(tenantId, { company: await kwentra.getMainCompany(tenantId) });
+    } catch (error) {
+      companies.set(tenantId, { error });
+    }
+  });
+
+  for (const tenantId of tenantIds) {
+    const read = companies.get(tenantId);
+    if (read.error) {
+      fail(`property ${tenantId}`, read.error);
       continue;
     }
+    let company = read.company;
     const fallback = tenantNameFallback(tenantId);
     if (company && !String(company.name || '').trim() && fallback.name) company = { ...company, name: fallback.name };
     if (company && !String(company.city || '').trim() && fallback.city) company = { ...company, city: fallback.city };
@@ -2873,15 +2930,18 @@ async function refreshRoomTypeOccupancies(onlyTenant = null) {
   const tenantOf = new Map(compounds.map((c) => [c.id, String(c.kwentraTenantId || '').trim()]));
   let updated = 0;
   let types = 0;
-  for (const target of tenantTargets(compounds)) {
-    if (onlyTenant && String(target.tenantId) !== String(onlyTenant)) continue;
-    let rawTypes;
+  const targets = tenantTargets(compounds).filter((t) => !onlyTenant || String(t.tenantId) === String(onlyTenant));
+  const typesOf = new Map();
+  await eachOf(targets, TENANTS_AT_ONCE, async (target) => {
     try {
-      rawTypes = await kwentra.listRoomTypes({ tenantId: target.tenantId, fresh: true });
+      typesOf.set(target, await kwentra.listRoomTypes({ tenantId: target.tenantId, fresh: true }));
     } catch (err) {
       console.warn('[kwentra] occupancy pull failed:', err.message);
-      continue;
     }
+  });
+  for (const target of targets) {
+    const rawTypes = typesOf.get(target);
+    if (!rawTypes) continue;
     const ownIds = new Set(target.compounds.map((c) => c.id));
     const inScope = (unit) => (target.fallback ? !tenantOf.get(unit.compoundId) : ownIds.has(unit.compoundId));
     for (const raw of rawTypes) {
@@ -3022,6 +3082,7 @@ function onKwentraWebhook({ type, tenantId, body } = {}) {
     return { action: 'availability', inline, ...scheduleAvailabilityRefresh(tenantId) };
   }
   if (/room|unit|inventor/.test(type)) {
+    roomLists.clear();
     return { action: 'units', ...queueWebhook('units', tenantId, pullUnitsFromWebhook, 50) };
   }
   if (/rate/.test(type)) {
@@ -3082,26 +3143,23 @@ async function refreshRates() {
   try {
     // Total-stay quotes held for a minute must not outlive the old prices
     kwentra.clearLiveCache();
-    const queue = tenantTargets(await listCmsCompounds());
-    const worker = async () => {
-      for (let target = queue.shift(); target; target = queue.shift()) {
-        const tenantId = target.tenantId;
-        try {
-          await kwentra.rateDefinitions(tenantId, { fresh: true });
-          if (!kwentra.rateGridIsCurrent(tenantId)) throw new Error('some rates could not be read');
-          await kwentra.rateRestrictions(tenantId, { fresh: true });
-          report.tenants += 1;
-        } catch (err) {
-          report.errors.push({ tenantId, message: err.message });
-        }
-        try {
-          report.unitsRepriced += (await applyDefinedRates(tenantId)).updated;
-        } catch (err) {
-          report.errors.push({ tenantId, message: err.message });
-        }
+    await eachOf(tenantTargets(await listCmsCompounds()), TENANTS_AT_ONCE, async ({ tenantId }) => {
+      try {
+        await Promise.all([
+          kwentra.rateDefinitions(tenantId, { fresh: true }),
+          kwentra.rateRestrictions(tenantId, { fresh: true }),
+        ]);
+        if (!kwentra.rateGridIsCurrent(tenantId)) throw new Error('some rates could not be read');
+        report.tenants += 1;
+      } catch (err) {
+        report.errors.push({ tenantId, message: err.message });
       }
-    };
-    await Promise.all([worker(), worker(), worker()]);
+      try {
+        report.unitsRepriced += (await applyDefinedRates(tenantId)).updated;
+      } catch (err) {
+        report.errors.push({ tenantId, message: err.message });
+      }
+    });
     await refreshUnitRestrictions();
   } catch (err) {
     report.errors.push({ message: err.message });
@@ -3124,6 +3182,7 @@ function ratesStatus() {
     everyMinutes: ratesEveryMinutes(),
     running: ratesState.running,
     lastAvailabilitySync: syncState.last?.finishedAt || null,
+    availabilitySeconds: syncState.availabilitySeconds ?? null,
     last: last && {
       startedAt: last.startedAt,
       finishedAt: last.finishedAt,

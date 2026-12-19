@@ -232,7 +232,7 @@ function maxPerSecond() {
 
 function backgroundPerSecond() {
   const n = Math.floor(Number(process.env.KWENTRA_SYNC_MAX_RPS));
-  return Math.max(1, Math.min(maxPerSecond() - 1, n > 0 ? n : 4));
+  return Math.max(1, Math.min(maxPerSecond() - 1, n > 0 ? n : 5));
 }
 
 async function pump() {
@@ -984,10 +984,14 @@ async function rateRestrictions(tenantId, { fresh = false } = {}) {
   return data;
 }
 
+const rateVersion = new Map();
+
 async function fetchRateBody(id, tenant) {
   let last = null;
   let failure = null;
-  for (const path of [`/api/reservation/rate/v2/${id}/`, `/api/reservation/rate/v3/${id}/`]) {
+  const known = rateVersion.get(`${tenant}:${id}`);
+  for (const version of known === 'v3' ? ['v3', 'v2'] : ['v2', 'v3']) {
+    const path = `/api/reservation/rate/${version}/${id}/`;
     try {
       const data = await kwentraFetch(path, { tenantId: tenant });
       const rate = data?.rate && (data.rate.rate_details || data.rate.details) ? data.rate : data?.rate || data;
@@ -995,7 +999,10 @@ async function fetchRateBody(id, tenant) {
       const body = rate?.id != null ? rate : data;
       const details = body.rate_details || body.details || body.rateDetails || body.seasons || [];
       last = { rate: body, details };
-      if (details.length) return last;
+      if (details.length) {
+        rateVersion.set(`${tenant}:${id}`, version);
+        return last;
+      }
     } catch (err) {
       if (err.status !== 404) {
         failure = err;
@@ -1024,6 +1031,7 @@ const hasPricedRow = (definitions) =>
  * Other channel rates (Agoda, Booking.com, and the rest) are never loaded.
  */
 const rateGrids = new Map();
+const PUSHED_HOLD_MS = 2 * 60_000;
 const RATE_GRID_TTL_MS = 5 * 60_000;
 
 /**
@@ -1089,11 +1097,12 @@ async function loadRateGrid(tenant, previous, startedAt) {
 
     const load = async (items) => {
       const out = [];
-      for (const item of items) {
-        let loaded = null;
-        try {
-          loaded = await fetchRateBody(item.id, tenant);
-        } catch {
+      const bodies = await Promise.all(
+        items.map((item) => fetchRateBody(item.id, tenant).then((loaded) => ({ loaded }), () => ({ failed: true })))
+      );
+      for (const [index, item] of items.entries()) {
+        const { loaded, failed } = bodies[index];
+        if (failed) {
           // Keep what this rate sold last time and try again on the next refresh.
           complete = false;
           const old = previous.find((d) => d.rateId === item.id);
@@ -1126,7 +1135,7 @@ async function loadRateGrid(tenant, previous, startedAt) {
     let definitions = await load(chosen);
     // Rows Kwentra pushed before this pull started are already in it (or were since changed): drop them.
     const pushedAll = (webhookRatePlans.get(tenant) || [])
-      .map((d) => ({ ...d, rows: d.rows.filter((r) => !complete || r.receivedAt >= startedAt) }))
+      .map((d) => ({ ...d, rows: d.rows.filter((r) => !complete || startedAt - r.receivedAt < PUSHED_HOLD_MS) }))
       .filter((d) => d.rows.length);
     webhookRatePlans.set(tenant, pushedAll);
     if (!hasPricedRow(definitions) && !hasPricedRow(pushedAll.filter((d) => planCodeForKwentraRate(d.rateCode)))) {
