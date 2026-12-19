@@ -828,6 +828,8 @@ async function cached(key, fn) {
 }
 
 function clearLookupCache() {
+  // Rate grids are read again on next use, but stay available if Kwentra cannot be reached.
+  for (const entry of rateGrids.values()) entry.at = 0;
   lookupCache.clear();
   channelCache.clear();
   liveCache.clear();
@@ -984,6 +986,7 @@ async function rateRestrictions(tenantId, { fresh = false } = {}) {
 
 async function fetchRateBody(id, tenant) {
   let last = null;
+  let failure = null;
   for (const path of [`/api/reservation/rate/v2/${id}/`, `/api/reservation/rate/v3/${id}/`]) {
     try {
       const data = await kwentraFetch(path, { tenantId: tenant });
@@ -994,11 +997,13 @@ async function fetchRateBody(id, tenant) {
       last = { rate: body, details };
       if (details.length) return last;
     } catch (err) {
-      if (err.status && err.status !== 404) {
+      if (err.status !== 404) {
+        failure = err;
         console.warn(`[kwentra] rate ${id} ${path} failed:`, err.message);
       }
     }
   }
+  if (!last && failure) throw failure;
   return last;
 }
 
@@ -1018,13 +1023,60 @@ const hasPricedRow = (definitions) =>
  * rates the property put on its own Hotel Website channel profile are sold instead.
  * Other channel rates (Agoda, Booking.com, and the rest) are never loaded.
  */
-async function rateDefinitions(tenantId) {
+const rateGrids = new Map();
+const RATE_GRID_TTL_MS = 5 * 60_000;
+
+/**
+ * The cached grid for a tenant. `fresh: true` (the rates refresh) reads Kwentra again. When Kwentra
+ * cannot be read, the last good grid stays in use and is tried again on the next call.
+ */
+async function rateDefinitions(tenantId, { fresh = false } = {}) {
   const tenant = String(tenantId || getTenantId());
-  return cached(`rate-grid:${tenant}`, async () => {
-    const listed = await listRates({ tenantId: tenant }).catch((err) => {
-      console.warn('[kwentra] rate list failed:', err.message);
-      return [];
+  let entry = rateGrids.get(tenant);
+  if (!entry) rateGrids.set(tenant, (entry = { at: 0, complete: false, value: null, pending: null, pendingAt: 0 }));
+  if (!fresh && entry.value && Date.now() - entry.at < RATE_GRID_TTL_MS) return entry.value;
+  // Callers share one pull; a fresh request does not settle for one that started a while ago.
+  if (entry.pending && (!fresh || Date.now() - entry.pendingAt < 5000)) return entry.pending;
+  const startedAt = Date.now();
+  const pending = loadRateGrid(tenant, entry.value || [], startedAt)
+    .then(({ definitions, complete }) => {
+      // An older pull that finishes late never replaces a newer one.
+      if (startedAt >= entry.at || !entry.value) {
+        entry.value = definitions;
+        entry.complete = complete;
+        // An incomplete grid is tried again in a minute, not on every guest visit.
+        entry.at = complete ? startedAt : retryInAMinute();
+      }
+      return definitions;
+    })
+    .catch((err) => {
+      console.warn(`[kwentra] rate grid for tenant ${tenant} failed:`, err.message);
+      if (entry.value) {
+        entry.complete = false;
+        entry.at = retryInAMinute();
+        return entry.value;
+      }
+      throw err;
+    })
+    .finally(() => {
+      if (entry.pending === pending) entry.pending = null;
     });
+  entry.pending = pending;
+  entry.pendingAt = startedAt;
+  return pending;
+}
+
+const retryInAMinute = () => Date.now() - RATE_GRID_TTL_MS + 60_000;
+
+/** False when the newest grid of this tenant could not be read completely. */
+function rateGridIsCurrent(tenantId) {
+  return Boolean(rateGrids.get(String(tenantId || getTenantId()))?.complete);
+}
+
+async function loadRateGrid(tenant, previous, startedAt) {
+    let complete = true;
+    channelCache.delete(tenant);
+    const listed = await listRates({ tenantId: tenant });
     const codeOf = (rate) => rate?.code || rate?.rate_code || rate?.name || rate?.description || '';
     const chosen = [];
     for (const rate of listed) {
@@ -1038,7 +1090,16 @@ async function rateDefinitions(tenantId) {
     const load = async (items) => {
       const out = [];
       for (const item of items) {
-        const loaded = await fetchRateBody(item.id, tenant);
+        let loaded = null;
+        try {
+          loaded = await fetchRateBody(item.id, tenant);
+        } catch {
+          // Keep what this rate sold last time and try again on the next refresh.
+          complete = false;
+          const old = previous.find((d) => d.rateId === item.id);
+          if (old) out.push(old);
+          continue;
+        }
         if (!loaded?.rate) continue;
         const rate = loaded.rate;
         const code = rate.code || rate.rate_code || item.code || '';
@@ -1063,7 +1124,11 @@ async function rateDefinitions(tenantId) {
     };
 
     let definitions = await load(chosen);
-    const pushedAll = webhookRatePlans.get(tenant) || [];
+    // Rows Kwentra pushed before this pull started are already in it (or were since changed): drop them.
+    const pushedAll = (webhookRatePlans.get(tenant) || [])
+      .map((d) => ({ ...d, rows: d.rows.filter((r) => !complete || r.receivedAt >= startedAt) }))
+      .filter((d) => d.rows.length);
+    webhookRatePlans.set(tenant, pushedAll);
     if (!hasPricedRow(definitions) && !hasPricedRow(pushedAll.filter((d) => planCodeForKwentraRate(d.rateCode)))) {
       const channel = await websiteChannel(tenant);
       const extra = channel.rateIds
@@ -1080,12 +1145,25 @@ async function rateDefinitions(tenantId) {
     }
     definitions.sort((a, b) => a.score - b.score || a.rateCode.localeCompare(b.rateCode));
     const sold = new Set(definitions.map((definition) => definition.rateId));
-    const pushed = pushedAll
-      .filter((definition) => sold.has(definition.rateId) || planCodeForKwentraRate(definition.rateCode))
-      .map((definition) => ({ ...definition, plan: definitions.find((d) => d.rateId === definition.rateId)?.plan || definition.plan }));
-    const pushedIds = new Set(pushed.map((definition) => definition.rateId));
-    return [...pushed, ...definitions.filter((definition) => !pushedIds.has(definition.rateId))];
-  });
+    const pushed = pushedAll.filter((definition) => sold.has(definition.rateId) || planCodeForKwentraRate(definition.rateCode));
+    return { definitions: overlayPushed(definitions, pushed), complete };
+}
+
+const rowKey = (row) => `${row.start}|${row.end}|${row.roomTypeIds.join(',')}`;
+
+/** Pushed rows replace the same date range in the pulled rate; every other row stays. */
+function overlayPushed(definitions, pushed) {
+  const byId = new Map(definitions.map((d) => [d.rateId, d]));
+  for (const push of pushed) {
+    const base = byId.get(push.rateId);
+    if (!base) {
+      byId.set(push.rateId, push);
+      continue;
+    }
+    const replaced = new Set(push.rows.map(rowKey));
+    byId.set(push.rateId, { ...base, rows: [...push.rows, ...base.rows.filter((r) => !replaced.has(rowKey(r)))] });
+  }
+  return [...byId.values()];
 }
 
 /** Rate rows pushed by Kwentra `rate_plans` webhooks, keyed by tenant. USD rows only. */
@@ -1141,12 +1219,17 @@ function rememberRatePlans(tenantId, payload) {
     const prev = existing.get(rateId) || { rateId, rateCode: row.code || '', score: 0, onWeb: true, rows: [] };
     const signature = `${detail.start}|${detail.end}|${detail.roomTypeIds.join(',')}`;
     prev.rows = prev.rows.filter((r) => `${r.start}|${r.end}|${r.roomTypeIds.join(',')}` !== signature);
-    prev.rows.push(detail);
+    prev.rows.push({ ...detail, receivedAt: Date.now() });
     existing.set(rateId, prev);
   }
   const plans = [...existing.values()];
   webhookRatePlans.set(tenant, plans);
-  lookupCache.delete(`rate-grid:${tenant}`);
+  // Show the pushed rows at once, and have the next read pull the whole grid again.
+  const grid = rateGrids.get(tenant);
+  if (grid?.value) {
+    grid.value = overlayPushed(grid.value, plans);
+    grid.at = 0;
+  }
   return {
     rates: plans.length,
     rows: usd.length,
@@ -1707,6 +1790,7 @@ module.exports = {
   websiteMarketSource,
   clearLookupCache,
   clearLiveCache,
+  rateGridIsCurrent,
   listReservations,
   createReservation,
   updateReservation,

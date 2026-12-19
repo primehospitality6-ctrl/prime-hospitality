@@ -193,7 +193,7 @@ router.get(
     const full = req.query.full === '1' || req.query.full === 'true';
     const stats = await reviewStatsCached();
     items = items.slice(offset, offset + limit).map((l) => withStats(full ? publicUnit(l, offers) : listUnit(l, offers), stats));
-    res.set('Cache-Control', 'public, max-age=30, stale-while-revalidate=300');
+    res.set('Cache-Control', 'public, max-age=30, stale-while-revalidate=60');
     res.json({ items, total });
   })
 );

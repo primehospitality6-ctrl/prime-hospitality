@@ -84,7 +84,7 @@ function createApp() {
   const LIVE = /\/(availability|pricing|occupancy)(\/|\?|$)/;
   app.use((req, res, next) => {
     if (req.method === 'GET' && CACHEABLE.test(req.originalUrl) && !LIVE.test(req.originalUrl)) {
-      res.set('Cache-Control', 'public, max-age=60, stale-while-revalidate=600');
+      res.set('Cache-Control', 'public, max-age=60, stale-while-revalidate=60');
     }
     next();
   });
@@ -146,6 +146,7 @@ function createApp() {
       provider: 'kwentra',
       paymentProvider: payment.activeProvider(),
       zeroRedirect: true,
+      rates: require('./services/kwentraSync').ratesStatus(),
       message: kwentra.isConfigured()
         ? 'Kwentra headless API configured'
         : 'Add the Kwentra API credentials and tenant ID to Server/.env when ready',

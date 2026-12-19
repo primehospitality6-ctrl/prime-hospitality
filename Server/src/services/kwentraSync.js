@@ -2822,7 +2822,10 @@ function queueWebhook(kind, tenantId, fn, delayMs = 50) {
 async function pullUnitsFromWebhook(tenants) {
   if (!kwentra.isConfigured()) return;
   syncState.running = true;
-  const compounds = await listCmsCompounds();
+  const compounds = await listCmsCompounds().catch((err) => {
+    finishSync();
+    throw err;
+  });
   const wanted = new Set(tenants.filter((id) => id && id !== '*'));
   const targets = tenantTargets(compounds).filter((t) => !wanted.size || wanted.has(String(t.tenantId)));
   const report = {
@@ -3057,6 +3060,89 @@ async function warmRateGrid(report, fail) {
   }
 }
 
+/* ——— Rates ——— */
+
+const ratesState = { running: false, timer: null, last: null };
+
+function ratesEveryMinutes() {
+  const minutes = Number(process.env.KWENTRA_RATE_MINUTES);
+  return Number.isFinite(minutes) && minutes >= 1 && minutes <= 8 ? minutes : 4;
+}
+
+/**
+ * Read every tenant's rates and restrictions again and put the new card prices on the website.
+ * Runs on its own timer, apart from the slower availability and catalogue sync, so a price changed
+ * in Kwentra is on the site within 10 minutes.
+ */
+async function refreshRates() {
+  if (!kwentra.isConfigured() || ratesState.running) return null;
+  ratesState.running = true;
+  const started = Date.now();
+  const report = { startedAt: new Date(started).toISOString(), tenants: 0, unitsRepriced: 0, errors: [] };
+  try {
+    // Total-stay quotes held for a minute must not outlive the old prices
+    kwentra.clearLiveCache();
+    const queue = tenantTargets(await listCmsCompounds());
+    const worker = async () => {
+      for (let target = queue.shift(); target; target = queue.shift()) {
+        const tenantId = target.tenantId;
+        try {
+          await kwentra.rateDefinitions(tenantId, { fresh: true });
+          if (!kwentra.rateGridIsCurrent(tenantId)) throw new Error('some rates could not be read');
+          await kwentra.rateRestrictions(tenantId, { fresh: true });
+          report.tenants += 1;
+        } catch (err) {
+          report.errors.push({ tenantId, message: err.message });
+        }
+        try {
+          report.unitsRepriced += (await applyDefinedRates(tenantId)).updated;
+        } catch (err) {
+          report.errors.push({ tenantId, message: err.message });
+        }
+      }
+    };
+    await Promise.all([worker(), worker(), worker()]);
+    await refreshUnitRestrictions();
+  } catch (err) {
+    report.errors.push({ message: err.message });
+  } finally {
+    report.finishedAt = new Date().toISOString();
+    report.seconds = Math.round((Date.now() - started) / 1000);
+    ratesState.last = report;
+    ratesState.running = false;
+    console.log(
+      `[kwentra] rates refresh — ${report.tenants} tenant(s), ${report.unitsRepriced} price(s) changed, ${report.seconds}s${report.errors.length ? `, ${report.errors.length} error(s)` : ''}`
+    );
+  }
+  return report;
+}
+
+/** For /api/pms/status: when rates were last read from Kwentra. */
+function ratesStatus() {
+  const last = ratesState.last;
+  return {
+    everyMinutes: ratesEveryMinutes(),
+    running: ratesState.running,
+    lastAvailabilitySync: syncState.last?.finishedAt || null,
+    last: last && {
+      startedAt: last.startedAt,
+      finishedAt: last.finishedAt,
+      seconds: last.seconds,
+      tenants: last.tenants,
+      unitsRepriced: last.unitsRepriced,
+      errors: last.errors.length,
+    },
+  };
+}
+
+function startRateRefresh() {
+  if (ratesState.timer) clearInterval(ratesState.timer);
+  const run = () => kwentra.runInBackground(() => refreshRates()).catch((err) => console.warn('[kwentra] rates refresh failed:', err.message));
+  ratesState.timer = setInterval(run, ratesEveryMinutes() * 60 * 1000);
+  ratesState.timer.unref?.();
+  setTimeout(run, 15_000).unref?.();
+}
+
 /**
  * Room types, occupancy, blocked nights, and the rate grid.
  * Runs on a timer so a missed Sync click does not leave the calendar stale.
@@ -3145,7 +3231,8 @@ function startAutoSync() {
     kwentra.runInBackground(() => scheduledSync()).catch((err) => console.warn('[kwentra] interval sync failed:', err.message));
   }, ms);
   syncState.timer.unref?.();
-  console.log(`[kwentra] auto sync every ${syncEveryMinutes()} minutes`);
+  console.log(`[kwentra] auto sync every ${syncEveryMinutes()} minutes, rates every ${ratesEveryMinutes()}`);
+  startRateRefresh();
   return { minutes: syncEveryMinutes() };
 }
 
@@ -3299,6 +3386,8 @@ module.exports = {
       return report;
     }),
   startAutoSync,
+  ratesStatus,
+  refreshRates,
   onKwentraWebhook,
   syncReservationAvailability,
   patchRoomStay,
