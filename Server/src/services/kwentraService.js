@@ -172,7 +172,18 @@ const AUTH_PAUSE_MS = 15 * 60_000;
 let authBlocked = null;
 
 /** Rejected login / expired password / locked account — repeated attempts would keep the account locked */
-const isAuthFailure = (err) => err.status === 401 || err.status === 423 || (err.status === 403 && /password|credential|locked|authenticat/i.test(err.message));
+const isSuspended = (err) => err.status === 423 && /suspended/i.test(err.message);
+// A suspended property (423 "Instance has been suspended") says nothing about the login: only that property is affected.
+const isAuthFailure = (err) => (err.status === 423 && !isSuspended(err)) || err.status === 401 || (err.status === 403 && /password|credential|locked|authenticat/i.test(err.message));
+
+/** Properties Kwentra reports as suspended → { message, until }. Not asked again for 30 minutes. */
+const suspended = new Map();
+const SUSPENDED_HOLD_MS = 30 * 60_000;
+
+function suspendedTenants() {
+  const now = Date.now();
+  return [...suspended.entries()].filter(([, v]) => v.until > now).map(([tenantId, v]) => ({ tenantId, message: v.message }));
+}
 
 function authStatus() {
   return authBlocked && Date.now() < authBlocked.until ? { ...authBlocked } : null;
@@ -292,11 +303,32 @@ async function kwentraFetch(path, options = {}) {
     err.code = 'KWENTRA_AUTH_PAUSED';
     throw err;
   }
+  const tenantKey = String(options.tenantId || getTenantId());
+  const held = suspended.get(tenantKey);
+  if (held && held.until > Date.now()) {
+    const err = new Error(held.message);
+    err.status = 423;
+    err.code = 'KWENTRA_TENANT_SUSPENDED';
+    throw err;
+  }
   for (let attempt = 0; ; attempt += 1) {
     try {
       await takeSlot();
+      const stopped = authStatus();
+      if (stopped) {
+        const err = new Error(`Kwentra login paused until ${new Date(stopped.until).toLocaleTimeString()} after: ${stopped.message}`);
+        err.status = stopped.status;
+        err.code = 'KWENTRA_AUTH_PAUSED';
+        throw err;
+      }
       return await kwentraRequest(path, options);
     } catch (err) {
+      if (err.code === 'KWENTRA_AUTH_PAUSED') throw err; // already paused: do not pause again
+      if (isSuspended(err)) {
+        suspended.set(tenantKey, { message: err.message, until: Date.now() + SUSPENDED_HOLD_MS });
+        console.warn(`[kwentra] property ${tenantKey} is suspended by Kwentra (${err.message}) — skipped for 30 minutes`);
+        throw err;
+      }
       if (isAuthFailure(err)) {
         authBlocked = { status: err.status, message: err.message, until: Date.now() + AUTH_PAUSE_MS };
         console.warn(`[kwentra] login refused (${err.status} ${err.message}) — pausing Kwentra calls for 15 minutes`);
@@ -1767,6 +1799,7 @@ module.exports = {
   runInBackground,
   queueStatus,
   authStatus,
+  suspendedTenants,
   passwordStatus,
   getTenantId,
   baseUrl,

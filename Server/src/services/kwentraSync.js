@@ -3137,6 +3137,19 @@ function ratesEveryMinutes() {
  */
 async function refreshRates() {
   if (!kwentra.isConfigured() || ratesState.running) return null;
+  const paused = kwentra.authStatus();
+  if (paused) {
+    // Kwentra refused the login: asking again for every property would only repeat it.
+    ratesState.last = {
+      startedAt: new Date().toISOString(),
+      finishedAt: new Date().toISOString(),
+      seconds: 0,
+      tenants: 0,
+      unitsRepriced: 0,
+      errors: [{ message: `Kwentra login paused after: ${paused.message}` }],
+    };
+    return ratesState.last;
+  }
   ratesState.running = true;
   const started = Date.now();
   const report = { startedAt: new Date(started).toISOString(), tenants: 0, unitsRepriced: 0, errors: [] };
@@ -3190,7 +3203,14 @@ function ratesStatus() {
       tenants: last.tenants,
       unitsRepriced: last.unitsRepriced,
       errors: last.errors.length,
+      // What Kwentra answered (never a password), to tell a refused login from a slow connection
+      errorSamples: [...new Set(last.errors.map((e) => String(e.message).slice(0, 200)))].slice(0, 3),
     },
+    suspendedProperties: kwentra.suspendedTenants(),
+    loginPaused: (() => {
+      const blocked = kwentra.authStatus();
+      return blocked ? { status: blocked.status, message: String(blocked.message).slice(0, 200), until: new Date(blocked.until).toISOString() } : null;
+    })(),
   };
 }
 
