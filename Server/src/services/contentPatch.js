@@ -258,7 +258,7 @@ const CANCEL_POLICY = {
   ar: 'الإلغاء: إلغاء مجاني حتى {days} قبل تاريخ الوصول. إذا تم الإلغاء قبل الوصول بأقل من {days} يكون العربون (50%) غير قابل للاسترداد.',
 };
 const POLICIES = [
-  r('Payment: online bookings are paid in full when you book. Bookings made with our reservations team need 50% of the total within 48 hours, or the booking is cancelled automatically.', 'الدفع: الحجوزات عبر الموقع تُدفع بالكامل عند الحجز. أما الحجوزات عن طريق فريق الحجوزات فيجب سداد 50% من إجمالي المبلغ خلال 48 ساعة وإلا يُلغى الحجز تلقائيًا.'),
+  r('Payment: online bookings are paid in full when you book.', 'الدفع: الحجوزات عبر الموقع تُدفع بالكامل عند الحجز.'),
   r(CANCEL_POLICY.en, CANCEL_POLICY.ar),
   r('No-show: if you do not arrive, the full amount is charged.', 'عدم الحضور: في حالة عدم الحضور يتم تحصيل المبلغ بالكامل.'),
   r('Security deposit: 1 night for stays of 1–6 nights, 2 nights for 7–13 nights, 5 nights for 14–29 nights, and 15 nights for stays of 30 nights or more.', 'مبلغ التأمين: ليلة واحدة للإقامة من 1 إلى 6 ليالٍ، وليلتان من 7 إلى 13 ليلة، و5 ليالٍ من 14 إلى 29 ليلة، و15 ليلة للإقامة 30 ليلة أو أكثر.'),
@@ -540,4 +540,30 @@ async function applyFeedback({ force = false } = {}) {
   return { id: FEEDBACK_PATCH_ID, ...report };
 }
 
-module.exports = { applyContentPatch, applyContactNumbers, applySelectMinNights, applyPolicies, applyLegalMerge, applyTermsPage, applyDescriptionNames, applyMenuCase, applyFeedback, unitPatch, amenitiesOf, describe };
+const DIRECT_PATCH_ID = 'direct-only-2026-12-25';
+/** The reservations-team payment terms (a looser channel than the website) are removed from every saved text. */
+async function applyDirectOnly({ force = false } = {}) {
+  if (!force && (await alreadyApplied(DIRECT_PATCH_ID))) return { id: DIRECT_PATCH_ID, skipped: true };
+  const site = await store.getSite();
+  let changed = 0;
+  const clean = (text) => {
+    const before = String(text || '');
+    let out = before
+      .replace(/ ?Bookings made with our reservations team need 50% of the total within 48 hours, or the booking is cancelled automatically\./g, '')
+      .replace(/ ?أما الحجوزات عن طريق فريق الحجوزات[^.\n]*\./g, '');
+    out = out.split('\n').filter((l) => !/reservations team|فريق الحجوزات/.test(l)).join('\n');
+    if (out !== before) changed += 1;
+    return out;
+  };
+  const business = { ...(site?.business || {}) };
+  if (Array.isArray(business.policies)) business.policies = business.policies.map((p) => ({ ...p, en: clean(p.en), ar: clean(p.ar) }));
+  const pages = site?.pages || {};
+  const legal = pages.legal || {};
+  const fix = (page) => (page ? { ...page, en: clean(page.en), ar: clean(page.ar) } : page);
+  await store.saveSite({ business, pages: { ...pages, legal: { ...legal, terms: fix(legal.terms), refund: fix(legal.refund) } } });
+  await store.markDataPatchApplied(DIRECT_PATCH_ID, { changed });
+  console.log('[content] ' + DIRECT_PATCH_ID + ': ' + changed + ' texts cleaned');
+  return { id: DIRECT_PATCH_ID, changed };
+}
+
+module.exports = { applyContentPatch, applyContactNumbers, applySelectMinNights, applyPolicies, applyLegalMerge, applyTermsPage, applyDescriptionNames, applyMenuCase, applyFeedback, applyDirectOnly, unitPatch, amenitiesOf, describe };

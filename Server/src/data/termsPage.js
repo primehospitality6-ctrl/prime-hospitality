@@ -6,7 +6,6 @@
 const en = [
   '## Booking and payment',
   '- Online bookings: paid in full when you book.',
-  '- Bookings with our reservations team: 50% of the total is due within 48 hours, or the booking is cancelled automatically.',
   '## Cancellation and refund',
   '- Free cancellation up to 4 days before the arrival date for Prime Select, and up to 2 days before the arrival date for all other brands.',
   '- After that, the 50% deposit is non-refundable.',
@@ -41,7 +40,6 @@ const en = [
 const ar = [
   '## الحجز والدفع',
   '- الحجوزات عبر الموقع: يُدفع المبلغ بالكامل عند الحجز.',
-  '- الحجوزات عن طريق فريق الحجوزات: يجب سداد 50% من إجمالي المبلغ خلال 48 ساعة، وإلا يُلغى الحجز تلقائيًا.',
   '## الإلغاء والاسترداد',
   '- إلغاء مجاني حتى 4 أيام قبل تاريخ الوصول لوحدات برايم سيلكت، وحتى يومين قبل تاريخ الوصول لجميع العلامات الأخرى.',
   '- بعد ذلك يكون العربون (50%) غير قابل للاسترداد.',

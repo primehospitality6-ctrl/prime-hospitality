@@ -329,7 +329,7 @@ export function RateStep({ quotes, selected, onSelect, error, currency: _currenc
     <section>
       {heading}
       <div role="radiogroup" aria-label={t('bm.ratePlan')} className="space-y-3">
-        {quotes.map(({ plan, eligible, price }) => {
+        {[...quotes].sort((a, b) => (Number(a.price?.rateAmount) || Infinity) - (Number(b.price?.rateAmount) || Infinity)).map(({ plan, eligible, price }) => {
           const active = selected === plan.code;
           return (
             <label
