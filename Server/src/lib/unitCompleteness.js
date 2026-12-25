@@ -43,9 +43,17 @@ function setHiddenCompoundCheck(fn) {
   hiddenCompound = typeof fn === 'function' ? fn : () => false;
 }
 
+/** Real photos, a bedroom count (0 only for a studio) and at least one bathroom. */
+function hasShowableBasics(u) {
+  const REQ = Object.fromEntries(REQUIRED.map((r) => [r.key, r]));
+  return nonEmptyList(u.images) && REQ.bedrooms.ok(u) && REQ.bathrooms.ok(u);
+}
+
 function isLive(unit) {
   if (!unit || unit.published === false) return false;
   if (hiddenCompound(unit.compoundId)) return false;
+  // Photos, bedrooms and bathrooms are needed for every unit, Kwentra-linked ones included.
+  if (!hasShowableBasics(unit)) return false;
   if (String(unit.kwentraRoomTypeId || '').trim()) return true;
   return checkUnit(unit).complete;
 }
