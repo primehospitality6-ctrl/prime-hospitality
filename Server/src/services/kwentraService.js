@@ -452,7 +452,8 @@ const LOOKUP_INCLUDES = ['code', 'description'];
 async function listAccessibleClients() {
   const data = await kwentraFetch('/api/client/v2');
   const clients = Array.isArray(data?.clients) ? data.clients : [];
-  return [...new Set(clients.map((client) => String(client?.id || '').trim()).filter(Boolean))];
+  // Hotels the company removed from the website are not read at all.
+  return [...new Set(clients.map((client) => String(client?.id || '').trim()).filter(Boolean))].filter((id) => !require('../lib/removedPlaces').isRemovedTenant(id));
 }
 
 /** The hotel record for one tenant: name, city, address, phone. */

@@ -21,6 +21,18 @@ const NAME_RE = /^[\p{L}\p{M}][\p{L}\p{M}\s.'-]*$/u;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const PHONE_RE = /^\+?[0-9\s()-]{7,20}$/;
 
+/** Free cancellation closes 4 days before arrival for Prime Select, 2 days for every other brand. */
+export function cancellationDays(listing) {
+  return listing?.roomOnly ? 4 : 2;
+}
+
+/** "2 days" / "يومين": the window as it reads in a sentence. */
+export function cancellationPhrase(days, locale) {
+  const n = Number(days) || 2;
+  if (locale === 'ar') return n === 2 ? 'يومين' : n === 1 ? 'يوم' : `${n} أيام`;
+  return `${n} day${n === 1 ? '' : 's'}`;
+}
+
 export function cleanName(value) {
   return String(value || '').trim().replace(/\s+/g, ' ');
 }
@@ -57,6 +69,16 @@ export function priceStay({ arrivalDate, departureDate, dailyPrices = {}, fallba
     discount: baseTotal - rateAmount,
     averageNightlyRate: nights ? Math.round((rateAmount / nights) * 100) / 100 : 0,
   };
+}
+
+/** Night by night, the lower of two price maps: what the calendars show ("from" the lowest rate). Never used to price a booking. */
+export function lowestPrices(a = {}, b = {}) {
+  const out = { ...a };
+  for (const [date, amount] of Object.entries(b || {})) {
+    const value = Number(amount) || 0;
+    if (value > 0 && (!(Number(out[date]) > 0) || value < Number(out[date]))) out[date] = value;
+  }
+  return out;
 }
 
 /** One night from the rate grid: adult column, plus child range 1 for each child. */

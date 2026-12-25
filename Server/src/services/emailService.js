@@ -6,7 +6,7 @@
 const nodemailer = require('nodemailer');
 const { query } = require('../config/database');
 const { getSite, findUnit, findCompound } = require('../lib/cmsStore');
-const { RATE_PLANS, countryName } = require('../lib/pms');
+const { RATE_PLANS, countryName, cancellationDays, cancellationPhrase } = require('../lib/pms');
 
 const INK = '#231F20';
 const GOLD = '#8C704D';
@@ -52,7 +52,7 @@ const COPY = {
     nightCount: (n) => `${n} night${n === 1 ? '' : 's'}`,
     late: 'Check-in is from 3:00 PM and check-out is by 12:00 PM. Any lateness might cause extra charges.',
     id: 'Please bring a valid national ID or passport for every adult guest.',
-    freeCancel: 'Free cancellation up to 7 days before arrival. Within 7 days of arrival, the 50% deposit is non-refundable, and a no-show is charged in full. To change or cancel, reply to this email.',
+    freeCancel: 'Free cancellation up to {days} before arrival. Within {days} of arrival, the 50% deposit is non-refundable, and a no-show is charged in full. To change or cancel, reply to this email.',
     policies: 'Policies',
     nonRefund: 'This rate is non-refundable.',
     refundTitle: 'Refund policy',
@@ -62,6 +62,7 @@ const COPY = {
     address: 'Address',
     questions: 'Questions? Reply to this email',
     orCall: 'or call',
+    whatsapp: 'WhatsApp',
     tagline: 'Prime stays for Prime customers',
   },
   ar: {
@@ -95,7 +96,7 @@ const COPY = {
     nightCount: (n) => (n === 1 ? 'ليلة واحدة' : `${n} ليالٍ`),
     late: 'تسجيل الوصول من 3:00 مساءً والمغادرة حتى 12:00 ظهرًا. أي تأخير قد يترتب عليه رسوم إضافية.',
     id: 'يرجى إحضار بطاقة رقم قومي سارية أو جواز سفر لكل نزيل بالغ.',
-    freeCancel: 'إلغاء مجاني حتى 7 أيام قبل الوصول. خلال 7 أيام من الوصول يكون العربون (50%) غير قابل للاسترداد، ويتم تحصيل المبلغ كاملًا في حالة عدم الحضور. للتعديل أو الإلغاء، يرجى الرد على هذه الرسالة.',
+    freeCancel: 'إلغاء مجاني حتى {days} قبل الوصول. خلال {days} من الوصول يكون العربون (50%) غير قابل للاسترداد، ويتم تحصيل المبلغ كاملًا في حالة عدم الحضور. للتعديل أو الإلغاء، يرجى الرد على هذه الرسالة.',
     policies: 'السياسات',
     nonRefund: 'هذه التعرفة غير قابلة للاسترداد.',
     refundTitle: 'سياسة الاسترداد',
@@ -105,6 +106,7 @@ const COPY = {
     address: 'العنوان',
     questions: 'للاستفسار، رد على هذه الرسالة',
     orCall: 'أو اتصل على',
+    whatsapp: 'واتساب',
     tagline: 'إقامات برايم لعملاء برايم',
   },
 };
@@ -193,12 +195,22 @@ function imageUrl(listing) {
   return '';
 }
 
-function ruleLines(rules, locale, maxGuests) {
+/** The company's main WhatsApp line as it reads on the website: +20 106 823 3367 */
+function whatsappDisplay(business) {
+  const first = (business.whatsapps || []).find((w) => w && w.number);
+  const raw = String((first && first.number) || business.whatsapp || '').trim();
+  const d = raw.replace(/\D/g, '');
+  if (/^201\d{9}$/.test(d)) return `+20 ${d.slice(2, 5)} ${d.slice(5, 8)} ${d.slice(8)}`;
+  return raw;
+}
+
+function ruleLines(rules, locale, maxGuests, days) {
   return (rules || [])
     .map((rule) => (locale === 'ar' && rule.ar) || rule.en || rule.ar || '')
     .map((text) => String(text).trim())
     .filter((text) => text && (maxGuests || !text.includes('{guests}')))
-    .map((text) => text.replace(/\{guests\}/g, String(maxGuests || '')));
+    .map((text) => text.replace(/\{guests\}/g, String(maxGuests || '')))
+    .map((text) => text.replace(/\{days\}/g, cancellationPhrase(days, locale)));
 }
 
 function plainParagraphs(value) {
@@ -330,6 +342,7 @@ function buildConfirmationHtml(booking, context) {
     .map(([key, value]) => [copy[key], value]);
 
   const phone = business.phoneDisplay || business.phone || '';
+  const whatsapp = whatsappDisplay(business);
   const supportEmail = business.email || 'hello@primehospitality.com';
   const listingHref = booking.slug ? `${siteUrl()}/listings/${encodeURIComponent(booking.slug)}` : '';
   const refundHref = `${siteUrl()}/terms`;
@@ -338,7 +351,8 @@ function buildConfirmationHtml(booking, context) {
   const regulations = on('guestRegulations') ? context.guestRegulations || [] : [];
   const policies = on('policies') ? context.policies || [] : [];
   const refund = on('refundPolicy') ? context.refundParagraphs || [] : [];
-  const cancelLine = plan && plan.refundable === false ? copy.nonRefund : copy.freeCancel;
+  const freeCancel = copy.freeCancel.replace(/\{days\}/g, cancellationPhrase(context.cancelDays, locale));
+  const cancelLine = plan && plan.refundable === false ? copy.nonRefund : freeCancel;
 
   const detail = rows.filter((row) => row[1] && ![copy.arrival, copy.departure, copy.nights].includes(row[0]));
   const logo = `${siteUrl()}/brand/logo-light.png`;
@@ -441,7 +455,7 @@ function buildConfirmationHtml(booking, context) {
               ${
                 on('contact')
                   ? `<p style="margin:28px 0 0;font-family:${FONT};font-size:13px;font-weight:300;line-height:1.6;color:${MUTED};text-align:${align};">
-                ${escapeHtml(copy.questions)}${phone ? ` ${escapeHtml(copy.orCall)} ${escapeHtml(phone)}` : ''} · ${escapeHtml(supportEmail)}
+                ${escapeHtml(copy.questions)}${phone ? ` ${escapeHtml(copy.orCall)} ${escapeHtml(phone)}` : ''}${whatsapp ? ` · ${escapeHtml(copy.whatsapp)} ${escapeHtml(whatsapp)}` : ''} · ${escapeHtml(supportEmail)}
               </p>`
                   : ''
               }
@@ -488,7 +502,7 @@ function buildConfirmationText(booking, context) {
     '',
     on('beforeArrival') ? copy.late : '',
     on('beforeArrival') ? copy.id : '',
-    on('beforeArrival') ? (context.planRefundable === false ? copy.nonRefund : copy.freeCancel) : '',
+    on('beforeArrival') ? (context.planRefundable === false ? copy.nonRefund : copy.freeCancel.replace(/\{days\}/g, cancellationPhrase(context.cancelDays, locale))) : '',
     ...(on('refundPolicy') ? context.refundParagraphs || [] : []),
     '',
     on('refundLink') ? `${copy.refundLink}: ${siteUrl()}/terms` : '',
@@ -528,15 +542,17 @@ async function confirmationContext(booking, { show } = {}) {
   // Older bookings saved only the category ("1BR"); the unit's own name tells the guest and staff which unit it is.
   const savedName = String(booking.roomType || '').trim();
   const unitName = savedName && !/^(studio|\d+\s*br)$/i.test(savedName) ? savedName : listing?.title || savedName;
+  const cancelDays = cancellationDays(listing || { brand: compound?.brand, compound: compound?.name });
   return {
     business,
     unitName,
     propertyAddress: compound?.address || '',
     propertyMapsUrl: compound?.mapsUrl || '',
     image: imageUrl(listing),
-    houseRules: ruleLines(business.houseRules, locale, maxGuests),
-    policies: ruleLines(business.policies, locale, maxGuests),
-    guestRegulations: ruleLines(business.guestRegulations, locale, maxGuests),
+    houseRules: ruleLines(business.houseRules, locale, maxGuests, cancelDays),
+    policies: ruleLines(business.policies, locale, maxGuests, cancelDays),
+    guestRegulations: ruleLines(business.guestRegulations, locale, maxGuests, cancelDays),
+    cancelDays,
     refundParagraphs: plainParagraphs(refundSource),
     planRefundable: plan ? plan.refundable !== false : true,
     // Which parts to include (Admin › Business › Confirmation email); a preview passes unsaved choices

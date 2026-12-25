@@ -252,9 +252,14 @@ const GUEST_REGULATIONS = [
   r('Reservations are open to families. Single-gender groups are permitted for non-Arab guests only.', 'الحجوزات متاحة للعائلات. مجموعات الجنس الواحد مسموحة لغير العرب فقط.'),
   r('Egyptian and Arab couples must present a valid marriage certificate at check-in.', 'يجب على الأزواج المصريين والعرب تقديم قسيمة زواج سارية عند الوصول.'),
 ];
+/** Free cancellation closes {days} before arrival: 4 days for Prime Select, 2 for every other brand (2026-12-25). */
+const CANCEL_POLICY = {
+  en: 'Cancellation: free cancellation up to {days} before the arrival date. Less than {days} before arrival, the 50% deposit is non-refundable.',
+  ar: 'الإلغاء: إلغاء مجاني حتى {days} قبل تاريخ الوصول. إذا تم الإلغاء قبل الوصول بأقل من {days} يكون العربون (50%) غير قابل للاسترداد.',
+};
 const POLICIES = [
   r('Payment: online bookings are paid in full when you book. Bookings made with our reservations team need 50% of the total within 48 hours, or the booking is cancelled automatically.', 'الدفع: الحجوزات عبر الموقع تُدفع بالكامل عند الحجز. أما الحجوزات عن طريق فريق الحجوزات فيجب سداد 50% من إجمالي المبلغ خلال 48 ساعة وإلا يُلغى الحجز تلقائيًا.'),
-  r('Cancellation: free cancellation up to 7 days before the arrival date. Less than 7 days before arrival, the 50% deposit is non-refundable.', 'الإلغاء: إلغاء مجاني حتى 7 أيام قبل تاريخ الوصول. إذا تم الإلغاء قبل الوصول بأقل من 7 أيام يكون العربون (50%) غير قابل للاسترداد.'),
+  r(CANCEL_POLICY.en, CANCEL_POLICY.ar),
   r('No-show: if you do not arrive, the full amount is charged.', 'عدم الحضور: في حالة عدم الحضور يتم تحصيل المبلغ بالكامل.'),
   r('Security deposit: 1 night for stays of 1–6 nights, 2 nights for 7–13 nights, 5 nights for 14–29 nights, and 15 nights for stays of 30 nights or more.', 'مبلغ التأمين: ليلة واحدة للإقامة من 1 إلى 6 ليالٍ، وليلتان من 7 إلى 13 ليلة، و5 ليالٍ من 14 إلى 29 ليلة، و15 ليلة للإقامة 30 ليلة أو أكثر.'),
   r('Housekeeping: free once every 4th night of your stay; additional visits carry an extra fee. Stays of 1–3 nights do not include free housekeeping.', 'خدمة التنظيف: مجانية مرة كل 4 ليالٍ من الإقامة، وأي مرات إضافية برسوم. الإقامة من ليلة إلى 3 ليالٍ لا تشمل خدمة تنظيف مجانية.'),
@@ -266,7 +271,7 @@ const REFUND_PAGE = {
     '## Payment',
     'Online bookings are paid in full when you book. Bookings made with our reservations team need 50% of the total within 48 hours, or the booking is cancelled automatically.',
     '## Cancellation',
-    '- Free cancellation up to 7 days before the arrival date.\n- Less than 7 days before arrival, the 50% deposit is non-refundable.',
+    '- Free cancellation up to 4 days before the arrival date for Prime Select, and up to 2 days before the arrival date for all other brands.\n- After that, the 50% deposit is non-refundable.',
     '## No-show',
     'In case of a no-show, the full amount is charged.',
     '## Security deposit',
@@ -279,7 +284,7 @@ const REFUND_PAGE = {
     '## الدفع',
     'الحجوزات عبر الموقع تُدفع بالكامل عند الحجز. أما الحجوزات عن طريق فريق الحجوزات فيجب سداد 50% من إجمالي المبلغ خلال 48 ساعة وإلا يُلغى الحجز تلقائيًا.',
     '## الإلغاء',
-    '- إلغاء مجاني حتى 7 أيام قبل تاريخ الوصول.\n- إذا تم الإلغاء قبل الوصول بأقل من 7 أيام يكون العربون (50%) غير قابل للاسترداد.',
+    '- إلغاء مجاني حتى 4 أيام قبل تاريخ الوصول لوحدات برايم سيلكت، وحتى يومين قبل تاريخ الوصول لجميع العلامات الأخرى.\n- بعد ذلك يكون العربون (50%) غير قابل للاسترداد.',
     '## عدم الحضور',
     'في حالة عدم الحضور يتم تحصيل المبلغ بالكامل.',
     '## مبلغ التأمين',
@@ -403,4 +408,136 @@ async function applyMenuCase({ force = false } = {}) {
   return { id: MENU_CASE_PATCH_ID, fixed };
 }
 
-module.exports = { applyContentPatch, applyContactNumbers, applySelectMinNights, applyPolicies, applyLegalMerge, applyTermsPage, applyDescriptionNames, applyMenuCase, unitPatch, amenitiesOf, describe };
+/**
+ * Feedback round (2026-12-25): official property names, two properties and two destinations removed,
+ * the WhatsApp line kept in the contact details, and the new cancellation windows (Select 4 days,
+ * every other brand 2 days) in the saved policy texts.
+ */
+const FEEDBACK_PATCH_ID = 'feedback-2026-12-25';
+
+// [property id, official English name, Arabic name, names the property was called before]
+const RENAMES = [
+  ['prime-select-west-zamalek', 'Prime Select Zamalek Saray AlGezira', 'برايم سيلكت الزمالك سراي الجزيرة', ['Prime Select Zamalek Saray']],
+  ['porto-new-cairo', 'Prime Select Porto New Cairo', 'برايم سيلكت بورتو القاهرة الجديدة', ['Porto New Cairo']],
+  ['point-90-new-cairo', 'Prime Select Point 90 New Cairo', 'برايم سيلكت بوينت 90 القاهرة الجديدة', ['Point 90 New Cairo']],
+  ['prime-select-katameya-bavaria-town', 'Prime Select Kattameya Bavaria Town', 'برايم سيلكت القطامية بافاريا تاون', ['Prime Select Katameya Bavaria Town', 'Bavaria Town']],
+  ['prime-residence-kattameya', 'Prime Residence Kattameya', 'برايم ريزيدنس القطامية', ['Stone Residence']],
+  ['prime-select-one-kattameya', 'Prime Select One Kattameya', 'برايم سيلكت وان القطامية', ['One Kattameya']],
+  ['prime-select-the-crown', 'Prime Select The Crown', 'برايم سيلكت ذا كراون', ['Palm Hills The Crown']],
+];
+
+// The compound each of these buildings stands in, as the descriptions name it
+const PLACE_NAMES = {
+  'prime-residence-kattameya': 'Stone Residence',
+  'prime-select-one-kattameya': 'One Kattameya',
+  'prime-select-katameya-bavaria-town': 'Bavaria Town',
+  'porto-new-cairo': 'Porto New Cairo',
+};
+
+const OLD_CANCEL = {
+  policyEn: 'Cancellation: free cancellation up to 7 days before the arrival date. Less than 7 days before arrival, the 50% deposit is non-refundable.',
+  policyAr: 'الإلغاء: إلغاء مجاني حتى 7 أيام قبل تاريخ الوصول. إذا تم الإلغاء قبل الوصول بأقل من 7 أيام يكون العربون (50%) غير قابل للاسترداد.',
+  lines: [
+    ['- Free cancellation up to 7 days before the arrival date.', '- Free cancellation up to 4 days before the arrival date for Prime Select, and up to 2 days before the arrival date for all other brands.'],
+    ['- Less than 7 days before arrival, the 50% deposit is non-refundable.', '- After that, the 50% deposit is non-refundable.'],
+    ['- إلغاء مجاني حتى 7 أيام قبل تاريخ الوصول.', '- إلغاء مجاني حتى 4 أيام قبل تاريخ الوصول لوحدات برايم سيلكت، وحتى يومين قبل تاريخ الوصول لجميع العلامات الأخرى.'],
+    ['- إذا تم الإلغاء قبل الوصول بأقل من 7 أيام يكون العربون (50%) غير قابل للاسترداد.', '- بعد ذلك يكون العربون (50%) غير قابل للاسترداد.'],
+  ],
+};
+
+async function applyFeedback({ force = false } = {}) {
+  if (!force && (await alreadyApplied(FEEDBACK_PATCH_ID))) return { id: FEEDBACK_PATCH_ID, skipped: true };
+  const removedPlaces = require('../lib/removedPlaces');
+  const customNames = require('./customNames');
+  const report = { renamed: [], removedUnits: 0, removedProperties: [], removedDestinations: [], policies: 0, whatsapp: false };
+
+  // 1. Official property names (English and Arabic), also inside the unit descriptions
+  for (const [id, name, nameAr] of RENAMES) {
+    try {
+      const current = await store.findCompound(id);
+      if (!current) continue;
+      const item = await store.updateCompound(id, { name, nameAr });
+      // The store renames the property inside the descriptions; the sentence naming the compound the building
+      // stands in keeps that place's own name ("inside Stone Residence compound"), and the "at <property>" sentence gets the new name.
+      const squash = (s) => String(s).replace(/\s+/g, '').toLowerCase();
+      for (const unit of (await store.listUnits()).filter((u) => u.compoundId === id)) {
+        let text = String(unit.description || '');
+        const place = PLACE_NAMES[id];
+        if (place) text = text.replace(`inside ${name} compound`, `inside ${place} compound`).replace(`in ${name}, opposite`, `in ${place}, opposite`);
+        const m = / at ([^.]+?)\. It offers/.exec(text);
+        if (m && squash(m[1]) !== squash(name)) text = text.replace(` at ${m[1]}. It offers`, ` at ${name}. It offers`);
+        if (text !== unit.description) await store.updateUnit(unit.id, { description: text }).catch(() => {});
+      }
+      await customNames.changed(current, item).catch(() => {});
+      report.renamed.push(id);
+    } catch (err) {
+      console.warn('[content] rename ' + id + ':', err.message);
+    }
+  }
+
+  // 2. Properties removed for good: their stays go first, then the property itself
+  for (const id of removedPlaces.REMOVED_PROPERTY_IDS) {
+    try {
+      const compound = await store.findCompound(id);
+      if (!compound) continue;
+      const tenant = String(compound.kwentraTenantId || '').trim();
+      if (tenant && !removedPlaces.isRemovedTenant(tenant)) {
+        console.warn('[content] ' + id + ' is linked to Kwentra hotel ' + tenant + ', not the one expected; not removed');
+        continue;
+      }
+      for (const unit of (await store.listUnits()).filter((u) => u.compoundId === id)) {
+        await store.deleteUnit(unit.id);
+        report.removedUnits += 1;
+      }
+      await store.deleteCompound(id);
+      report.removedProperties.push(id);
+    } catch (err) {
+      console.warn('[content] remove property ' + id + ':', err.message);
+    }
+  }
+
+  // 3. Destinations removed for good
+  for (const id of removedPlaces.REMOVED_DESTINATION_IDS) {
+    try {
+      if (!(await store.listDestinations()).some((d) => d.id === id)) continue;
+      await store.deleteDestination(id);
+      report.removedDestinations.push(id);
+    } catch (err) {
+      console.warn('[content] remove destination ' + id + ':', err.message);
+    }
+  }
+
+  // 4. Contact details: the main WhatsApp line is kept (first) next to the landlines and the email
+  const site = await store.getSite();
+  const business = { ...(site?.business || {}) };
+  const lines = Array.isArray(business.whatsapps) ? business.whatsapps.filter((w) => w && w.number) : [];
+  if (!lines.some((w) => String(w.number).replace(/\D/g, '') === WHATSAPPS[0].replace(/\D/g, ''))) {
+    business.whatsapps = [{ number: WHATSAPPS[0], label: { en: '', ar: '' } }, ...lines];
+    report.whatsapp = true;
+  }
+
+  // 5. Cancellation windows in the saved texts (a text staff already changed by hand is left as it is)
+  if (Array.isArray(business.policies)) {
+    business.policies = business.policies.map((item) => {
+      const next = { ...item };
+      if (next.en === OLD_CANCEL.policyEn) { next.en = CANCEL_POLICY.en; report.policies += 1; }
+      if (next.ar === OLD_CANCEL.policyAr) { next.ar = CANCEL_POLICY.ar; report.policies += 1; }
+      return next;
+    });
+  }
+  const pages = site?.pages || {};
+  const legal = pages.legal || {};
+  const swap = (text) => {
+    let out = String(text || '');
+    for (const [from, to] of OLD_CANCEL.lines) if (out.includes(from)) { out = out.replace(from, to); report.policies += 1; }
+    return out;
+  };
+  const fix = (page) => (page ? { ...page, en: swap(page.en), ar: swap(page.ar) } : page);
+  await store.saveSite({ business, pages: { ...pages, legal: { ...legal, terms: fix(legal.terms), refund: fix(legal.refund) } } });
+
+  await store.markDataPatchApplied(FEEDBACK_PATCH_ID, report);
+  console.log('[content] ' + FEEDBACK_PATCH_ID + ': ' + JSON.stringify(report));
+  return { id: FEEDBACK_PATCH_ID, ...report };
+}
+
+module.exports = { applyContentPatch, applyContactNumbers, applySelectMinNights, applyPolicies, applyLegalMerge, applyTermsPage, applyDescriptionNames, applyMenuCase, applyFeedback, unitPatch, amenitiesOf, describe };

@@ -25,6 +25,8 @@ import {
   validateStay,
   clampParty,
   normalizeOccupancies,
+  cancellationDays,
+  lowestPrices,
 } from './bookingUtils';
 
 const EMPTY_GUEST = {
@@ -49,6 +51,8 @@ export default function BookingModal({
   checkoutDates = [],
   dailyPrices = {},
   occupancy = {},
+  roPrices = {},
+  roOccupancy = {},
   initialCheckIn = '',
   initialCheckOut = '',
   initialAdults = 2,
@@ -131,6 +135,13 @@ export default function BookingModal({
   const calendarPrices = Object.keys(fromOccupancy).length
     ? fromOccupancy
     : partyPrices || dailyPrices;
+
+  // The calendar shows the lowest rate of each night (room only when it is cheaper than breakfast). Quotes still use calendarPrices.
+  const roFromOccupancy = useMemo(() => pricesForGuests(roOccupancy, stay.adults, stay.children), [roOccupancy, stay.adults, stay.children]);
+  const shownPrices = useMemo(
+    () => lowestPrices(calendarPrices, Object.keys(roFromOccupancy).length ? roFromOccupancy : roPrices),
+    [calendarPrices, roFromOccupancy, roPrices]
+  );
 
   // Occupancy grid is instant. When Kwentra didn't return adult columns, reload nightly rates for this party.
   useEffect(() => {
@@ -591,7 +602,7 @@ export default function BookingModal({
                   config={config}
                   blockedDates={blockedDates}
                   checkoutDates={checkoutDates}
-                  dailyPrices={calendarPrices}
+                  dailyPrices={shownPrices}
                   minNights={brandMinNights}
                   heading={heading}
                 />
@@ -607,6 +618,7 @@ export default function BookingModal({
                   planName={planName}
                   planDescription={planDescription}
                   heading={heading}
+                  cancelDays={cancellationDays(listing)}
                 />
               )}
               {step === 'guests' && (

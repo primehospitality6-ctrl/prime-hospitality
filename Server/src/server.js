@@ -47,7 +47,10 @@ bootApp()
             .then(() => require('./services/contentPatch').applyTermsPage())
             .catch((err) => console.warn('[content] terms page failed:', err.message))
             .then(() => require('./services/contentPatch').applyMenuCase())
-            .catch((err) => console.warn('[content] menu case failed:', err.message));
+            .catch((err) => console.warn('[content] menu case failed:', err.message))
+            // After the policy texts exist, so the new cancellation windows are written into them
+            .then(() => require('./services/contentPatch').applyFeedback())
+            .catch((err) => console.warn('[content] feedback patch failed:', err.message));
           // Staff's Arabic names for destinations and properties (empty ones filled from today's Arabic)
           require('./services/customNames')
             .start()

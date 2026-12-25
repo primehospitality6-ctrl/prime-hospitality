@@ -120,7 +120,9 @@ export default function SearchPage() {
     let cancelled = false;
     setLoading(true);
     setShown(PAGE_SIZE);
-    const { sort: _sort, checkIn: _ci, checkOut: _co, ...apiFilters } = filters;
+    // With both dates chosen the server leaves out the stays that are sold out on those nights.
+    const { sort: _sort, checkIn, checkOut, ...rest } = filters;
+    const apiFilters = checkIn && checkOut ? { ...rest, checkIn, checkOut } : rest;
     api
       .getListings(apiFilters)
       .then((res) => {

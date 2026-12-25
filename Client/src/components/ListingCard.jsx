@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { Heart, Star } from 'lucide-react';
 import Img from './ui/Img';
 import api from '../api/client';
@@ -11,6 +11,18 @@ import { findBrand, useBrands } from '../context/SiteContext';
 import { cn } from '../utils/cn';
 
 const GRID_SIZES = '(min-width: 1024px) 33vw, (min-width: 640px) 50vw, 100vw';
+
+/** The stay's own page, carrying the dates and guests already chosen in the search so they are not asked again. */
+function useStayHref(slug) {
+  const { search } = useLocation();
+  const from = new URLSearchParams(search);
+  const carry = new URLSearchParams();
+  for (const key of ['checkIn', 'checkOut', 'guests', 'adults', 'children']) {
+    if (from.get(key)) carry.set(key, from.get(key));
+  }
+  const query = carry.toString();
+  return `/listings/${slug}${query ? `?${query}` : ''}`;
+}
 
 function specsOf(listing, t) {
   return [
@@ -172,7 +184,7 @@ export function ListingCardSkeleton({ className, row = false }) {
 /** Wide horizontal layout for the list view on the stays page */
 export function ListingRow({ listing, priority = false }) {
   const { t, term } = useLocale();
-  const href = `/listings/${listing.slug}`;
+  const href = useStayHref(listing.slug);
   const specs = specsOf(listing, t);
   const amenities = (listing.amenities || []).slice(0, 4);
   const accent = brandColorOf(listing.brand, useBrands());
@@ -238,7 +250,7 @@ export function ListingRow({ listing, priority = false }) {
 /** Stay tile: the photo as it is, with the words underneath it */
 export default function ListingCard({ listing, priority = false, featured = false, sizes = GRID_SIZES, className }) {
   const { t, term } = useLocale();
-  const href = `/listings/${listing.slug}`;
+  const href = useStayHref(listing.slug);
   const specs = specsOf(listing, t);
   const hasChips = listing.offer?.percent || featured || listing.brand;
 

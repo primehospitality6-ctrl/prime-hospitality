@@ -170,6 +170,8 @@ function matchesFilters(listing, params = {}) {
   return true;
 }
 
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+
 router.get(
   '/',
   wrap(async (req, res) => {
@@ -180,6 +182,12 @@ router.get(
 
     const offers = await liveOffers();
     items = items.filter((l) => matchesFilters(l, req.query));
+    // With dates chosen, stays that are sold out (or closed) on any night of the stay are left out.
+    const { checkIn, checkOut } = req.query;
+    if (ISO_DAY.test(String(checkIn || '')) && ISO_DAY.test(String(checkOut || '')) && checkOut > checkIn) {
+      const gone = await sync.unavailableUnitIds(items, String(checkIn), String(checkOut)).catch(() => new Set());
+      if (gone.size) items = items.filter((l) => !gone.has(l.id));
+    }
     if (featuredOnly) items = items.filter((l) => l.featured);
     if (req.query.offer) {
       // An offer that has ended (or never existed) shows no stays rather than everything
@@ -268,6 +276,8 @@ router.get(
       currency: 'USD',
       prices: avail.prices || {},
       occupancy: avail.occupancy || {},
+      roPrices: avail.roPrices || {},
+      roOccupancy: avail.roOccupancy || {},
       occupancies: normalizeOccupancies(item.occupancies),
       rows,
     });

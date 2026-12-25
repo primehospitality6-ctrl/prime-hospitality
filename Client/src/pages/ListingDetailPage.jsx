@@ -4,7 +4,7 @@ import { ArrowUpRight, Check, Heart, MapPin, X } from 'lucide-react';
 import Header from '../components/layout/Header';
 import Footer from '../components/layout/Footer';
 const BookingModal = lazy(() => import('../components/booking/BookingModal'));
-import { clampParty } from '../components/booking/bookingUtils';
+import { cancellationDays, cancellationPhrase, clampParty, lowestPrices } from '../components/booking/bookingUtils';
 import ListingCard from '../components/ListingCard';
 import Img from '../components/ui/Img';
 import PageHeader from '../components/ui/PageHeader';
@@ -19,11 +19,12 @@ import { applySeo } from '../components/SeoManager';
 import { cn } from '../utils/cn';
 
 /** Rules from Business info; a rule with {guests} is skipped when the unit has no maximum set */
-function ruleTexts(rules, locale, maxGuests) {
+function ruleTexts(rules, locale, maxGuests, days = 2) {
   return (rules || [])
     .map((r) => (locale === 'ar' && r.ar) || r.en || r.ar || '')
     .filter((text) => text && (maxGuests || !text.includes('{guests}')))
-    .map((text) => text.replace(/\{guests\}/g, maxGuests));
+    .map((text) => text.replace(/\{guests\}/g, maxGuests))
+    .map((text) => text.replace(/\{days\}/g, cancellationPhrase(days, locale)));
 }
 
 function localISO(d = new Date()) {
@@ -150,6 +151,8 @@ export default function ListingDetailPage() {
   const [checkoutDates, setCheckoutDates] = useState([]);
   const [dailyPrices, setDailyPrices] = useState({});
   const [occupancy, setOccupancy] = useState({});
+  const [roPrices, setRoPrices] = useState({});
+  const [roOccupancy, setRoOccupancy] = useState({});
   const [similar, setSimilar] = useState([]);
   const [reviews, setReviews] = useState([]);
   const [availabilityVersion, setAvailabilityVersion] = useState(0);
@@ -266,12 +269,16 @@ export default function ListingDetailPage() {
         if (!cancelled) {
           setDailyPrices(data.prices || {});
           setOccupancy(data.occupancy || {});
+          setRoPrices(data.roPrices || {});
+          setRoOccupancy(data.roOccupancy || {});
         }
       })
       .catch(() => {
         if (!cancelled) {
           setDailyPrices({});
           setOccupancy({});
+          setRoPrices({});
+          setRoOccupancy({});
         }
       });
     return () => {
@@ -332,7 +339,7 @@ export default function ListingDetailPage() {
   const facilitiesHeading = ownFacilities.length ? t('listing.facilities') : t('listing.buildingFacilities');
   const houseRules = ruleTexts(site.business?.houseRules, locale, listing?.maxGuests);
   const guestRegulations = ruleTexts(site.business?.guestRegulations, locale, listing?.maxGuests);
-  const policies = ruleTexts(site.business?.policies, locale, listing?.maxGuests);
+  const policies = ruleTexts(site.business?.policies, locale, listing?.maxGuests, cancellationDays(listing));
 
   const crumbs = useMemo(() => {
     if (!listing) return [];
@@ -349,15 +356,17 @@ export default function ListingDetailPage() {
     ].filter(Boolean);
   }, [listing, term]);
 
+  // "From" is the lowest rate of the night (room only when it is below breakfast)
   const displayFromPrice = useMemo(() => {
     const today = localISO();
-    if (dailyPrices[today] != null) return dailyPrices[today];
-    const next = Object.keys(dailyPrices)
+    const lowest = lowestPrices(dailyPrices, roPrices);
+    if (lowest[today] != null) return lowest[today];
+    const next = Object.keys(lowest)
       .sort()
       .find((iso) => iso >= today);
-    if (next != null) return dailyPrices[next];
+    if (next != null) return lowest[next];
     return listing?.pricePerNight;
-  }, [dailyPrices, listing]);
+  }, [dailyPrices, roPrices, listing]);
 
   const detailRows = useMemo(() => {
     if (!listing) return [];
@@ -874,6 +883,8 @@ export default function ListingDetailPage() {
             checkoutDates={checkoutDates}
             dailyPrices={dailyPrices}
             occupancy={occupancy}
+            roPrices={roPrices}
+            roOccupancy={roOccupancy}
             initialCheckIn={seedCheckIn}
             initialCheckOut={seedCheckOut}
             initialAdults={party.adults}

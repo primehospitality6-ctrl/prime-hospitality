@@ -127,6 +127,18 @@ function isRoomOnly(listing) {
   return /^prime\s+select\b/i.test(String(listing?.compound || listing?.property || '').trim());
 }
 
+/** Free cancellation closes this many days before arrival: 4 for Prime Select, 2 for every other brand. */
+function cancellationDays(listing) {
+  return isRoomOnly(listing) ? 4 : 2;
+}
+
+/** "2 days" / "يومين": the cancellation window as it reads in a sentence. */
+function cancellationPhrase(days, locale) {
+  const n = Number(days) || 2;
+  if (locale === 'ar') return n === 2 ? 'يومين' : n === 1 ? 'يوم' : `${n} أيام`;
+  return `${n} day${n === 1 ? '' : 's'}`;
+}
+
 /** The plan to price a unit by first: room only for Prime Select, breakfast otherwise. */
 function primaryPlanCode(listing) {
   return isRoomOnly(listing) ? 'RO' : 'BB';
@@ -316,6 +328,8 @@ module.exports = {
   planCodeForKwentraRate,
   ratePlansForStay,
   isRoomOnly,
+  cancellationDays,
+  cancellationPhrase,
   primaryPlanCode,
   priceStay,
   formatVoucher,

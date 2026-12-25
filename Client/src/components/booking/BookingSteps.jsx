@@ -5,7 +5,7 @@ import { useCurrency } from '../../context/CurrencyContext';
 import { useLocale } from '../../context/LocaleContext';
 import { cn } from '../../utils/cn';
 import { countryName, countryOptions } from '../../utils/countries';
-import { formatIsoDate, formatTime, normalizeOccupancies, stepParty } from './bookingUtils';
+import { cancellationPhrase, formatIsoDate, formatTime, normalizeOccupancies, stepParty } from './bookingUtils';
 
 const labelCls = 'mb-1.5 block text-[11px] font-semibold uppercase tracking-[0.2em] text-prime-muted';
 
@@ -311,8 +311,8 @@ export function StayStep({
 
 /* ─── Step 2 · Rate plan ─── */
 
-export function RateStep({ quotes, selected, onSelect, error, currency: _currency, loading, planName, planDescription, heading }) {
-  const { t } = useLocale();
+export function RateStep({ quotes, selected, onSelect, error, currency: _currency, loading, planName, planDescription, heading, cancelDays = 2 }) {
+  const { t, locale } = useLocale();
   const { format } = useCurrency();
   if (loading) {
     return (
@@ -385,7 +385,7 @@ export function RateStep({ quotes, selected, onSelect, error, currency: _currenc
                       plan.refundable ? 'border-emerald-600/30 text-emerald-700 dark:text-emerald-400' : 'border-prime-line text-prime-muted'
                     )}
                   >
-                    {plan.refundable ? t('bm.refundable') : t('bm.nonRefundable')}
+                    {plan.refundable ? t('bm.refundable', { days: cancellationPhrase(cancelDays, locale) }) : t('bm.nonRefundable')}
                   </span>
                   {plan.adjustmentPct < 0 && (
                     <span className="rounded-full bg-prime-gold/15 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-prime-gold-deep">

@@ -43,6 +43,7 @@ const { normalizeOccupancies, partyFits: partyAllowed, occupancyMax: maxFromOccu
 const pms = require('../lib/pms');
 const paymobIntegrations = require('../lib/paymobIntegrations');
 const special = require('../lib/specialProperties');
+const removedPlaces = require('../lib/removedPlaces');
 
 const envPath = (name) => String(process.env[name] || '').trim();
 const envFlag = (name, fallback = false) => {
@@ -1092,6 +1093,43 @@ function closedWebsiteRates(unitOrId) {
   return unitClosedRates.get(id) || [];
 }
 
+/**
+ * Ids of the stays that cannot be booked for [from, to): a night is sold out or closed for sale.
+ * Reads the calendars already in memory; a stay whose calendar is not loaded yet stays listed.
+ */
+async function unavailableUnitIds(units, from, to) {
+  const out = new Set();
+  if (!kwentra.isConfigured() || !from || !to || from >= to) return out;
+  const compounds = await listCmsCompounds();
+  const linked = units.filter(isLinked);
+  // One read of each hotel's rates and restrictions (kept for minutes), so the units of a hotel do not each ask Kwentra.
+  const tenants = [...new Set(await Promise.all(linked.map((unit) => tenantForUnit(unit, compounds))))];
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  await Promise.race([
+    Promise.all(tenants.map((tenantId) => Promise.all([kwentra.rateRestrictions(tenantId), kwentra.rateDefinitions(tenantId)]).catch(() => null))),
+    wait(5000),
+  ]);
+  const deadline = Date.now() + 8000;
+  await eachOf(linked, 12, async (unit) => {
+    if (Date.now() > deadline) return;
+    try {
+      const tenantId = await tenantForUnit(unit, compounds);
+      const roomTypeId = unit.kwentraRoomTypeId;
+      const snap = availabilitySnapshots.get(snapshotKey(tenantId, roomTypeId));
+      if (!snap || snap.from > from) return;
+      if (overlayWebhookInventory(tenantId, roomTypeId, from, to, snap.blocked).length) {
+        out.add(unit.id);
+        return;
+      }
+      const closed = await Promise.race([closedNightsFor(unit, from, to, tenantId), new Promise((resolve) => setTimeout(() => resolve([]), 2500))]);
+      if (closed.length) out.add(unit.id);
+    } catch {
+      /* unknown: keep it listed */
+    }
+  });
+  return out;
+}
+
 /** Nights in [from, to) on which every website rate of the room type is closed out. */
 async function closedNightsFor(listing, from, to, tenantId) {
   const roomTypeId = String(listing?.kwentraRoomTypeId || '');
@@ -1124,18 +1162,22 @@ async function pullAvailability(listingOrSlug, { from, to, adults = 2, children 
     let prices = {};
     let occupancy = {};
     let rate = null;
+    // Room-only nights of a breakfast-priced stay: shown on the calendar when they are cheaper. Never used to price a booking.
+    let roPrices = {};
+    let roOccupancy = {};
     try {
       // Prime Select is priced on its room-only rate; other brands on breakfast, filled in from room only.
       const roomOnly = pms.isRoomOnly(listing);
       ({ prices, occupancy, rate } = await pricesFromRateGrid(listing, window.from, window.to, { adults, children, tenantId, planCode: roomOnly ? 'RO' : 'BB' }));
       // Properties sold room-only (or whose BB rate has no price) still show a nightly price.
-      const nights = Math.round((Date.parse(`${window.to}T00:00:00Z`) - Date.parse(`${window.from}T00:00:00Z`)) / 86400000);
-      if (!roomOnly && Object.keys(prices).length < nights) {
+      if (!roomOnly) {
         const ro = await pricesFromRateGrid(listing, window.from, window.to, { adults, children, tenantId, planCode: 'RO' });
-        for (const [date, amount] of Object.entries(ro.prices || {})) {
+        roPrices = ro.prices || {};
+        roOccupancy = ro.occupancy || {};
+        for (const [date, amount] of Object.entries(roPrices)) {
           if (!(prices[date] > 0)) {
             prices[date] = amount;
-            if (ro.occupancy?.[date]) occupancy[date] = ro.occupancy[date];
+            if (roOccupancy[date]) occupancy[date] = roOccupancy[date];
           }
         }
         rate = rate || ro.rate;
@@ -1169,6 +1211,8 @@ async function pullAvailability(listingOrSlug, { from, to, adults = 2, children 
       checkoutDates: avail.checkoutDates,
       prices,
       occupancy,
+      roPrices,
+      roOccupancy,
       rate: rate ? { id: rate.rateId, code: rate.rateCode } : null,
       currency: 'USD',
     };
@@ -2274,6 +2318,7 @@ async function findOrCreateDestination(destinations, fields, report) {
   const name = String(fields.name || '').trim();
   const slug = fields.id || slugify(name);
   const kwId = String(fields.kwentraDestinationId || '');
+  if (removedPlaces.isRemovedDestination(slug) || removedPlaces.isRemovedDestination(name)) return null;
   const found =
     (kwId && destinations.find((item) => String(item.kwentraDestinationId || '') === kwId)) ||
     destinations.find((item) => norm(item.name) === norm(name)) ||
@@ -2355,6 +2400,7 @@ async function syncDestinationsAndProperties(report, fail) {
       compounds.find((c) => norm(c.name) === norm(p.name));
     const dest = destinations.find((d) => d.kwentraDestinationId && d.kwentraDestinationId === p.kwentraDestinationId);
     if (!found) {
+      if (removedPlaces.isRemovedProperty(slugify(p.name))) continue;
       const fields = pick(incoming, PROPERTY_PMS_FIELDS);
       await createCompound({
         ...fields,
@@ -2707,6 +2753,7 @@ async function discoverProperties(report, fail) {
     const coords = mapsUrl ? coordsFromMapsUrl(mapsUrl) || {} : {};
     if (!found) {
       const base = slugify(name) || `property-${tenantId}`;
+      if (removedPlaces.isRemovedProperty(base)) continue;
       const id = compounds.some((item) => item.id === base) ? `${base}-${tenantId}` : base;
       await createCompound({
         id,
@@ -3012,10 +3059,11 @@ async function applyDefinedRates(onlyTenant = null) {
     const compoundIds = new Set(target.compounds.map((c) => c.id));
     for (const unit of units) {
       if (!unit.kwentraRoomTypeId || !compoundIds.has(unit.compoundId)) continue;
-      const amount =
-        pms.isRoomOnly(unit)
-          ? cardAmount(definitions, unit.kwentraRoomTypeId, 2, today, 'RO')
-          : cardAmount(definitions, unit.kwentraRoomTypeId, 2, today, 'BB') || cardAmount(definitions, unit.kwentraRoomTypeId, 2, today, 'RO');
+      // The card shows the lowest rate the stay is sold at (room only is usually below breakfast).
+      const roAmount = cardAmount(definitions, unit.kwentraRoomTypeId, 2, today, 'RO');
+      const amount = pms.isRoomOnly(unit)
+        ? roAmount
+        : [cardAmount(definitions, unit.kwentraRoomTypeId, 2, today, 'BB'), roAmount].filter((n) => n > 0).sort((a, b) => a - b)[0] || 0;
       if (!(amount > 0) || Number(unit.pricePerNight) === amount) continue;
       await updateUnit(unit.id, { pricePerNight: amount });
       updated += 1;
@@ -3445,6 +3493,7 @@ module.exports = {
   kwentraMinNights,
   closedWebsiteRates,
   closedNightsFor,
+  unavailableUnitIds,
   reserveForCheckout,
   releaseCheckoutReservation,
   recordPaymentResult,
