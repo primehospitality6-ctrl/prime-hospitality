@@ -6,13 +6,17 @@ import { useCurrency } from '../../context/CurrencyContext';
 import { useLocale } from '../../context/LocaleContext';
 import PaymentPopup from './PaymentPopup';
 
-const API_ORIGIN = (() => {
-  const base = apiBase(import.meta.env.VITE_API_URL);
+// Paymob's result page is served by the API host, which may differ from the website's own address
+// (the website reaches the API through its own address, but the payment popup comes back from the API host).
+const API_ORIGINS = (() => {
+  const list = new Set([window.location.origin]);
   try {
-    return base ? new URL(base).origin : window.location.origin;
+    const raw = String(import.meta.env.VITE_API_URL || '').trim();
+    if (raw) list.add(new URL(/^https?:\/\//i.test(raw) ? raw : 'https://' + raw).origin);
   } catch {
-    return '';
+    /* ignore */
   }
+  return list;
 })();
 
 /**
@@ -82,7 +86,7 @@ export default function PaymentPanel({ payment, booking, amount, currency: _curr
     const onMessage = (e) => {
       const data = e.data;
       if (!data || data.source !== 'prime-paymob' || data.merchantOrderId !== merchantOrderId) return;
-      if (API_ORIGIN && e.origin !== API_ORIGIN) return;
+      if (!API_ORIGINS.has(e.origin)) return;
       if (data.status === 'declined') {
         setDeclineMessage(data.message || '');
         setPhase('declined');
