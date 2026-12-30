@@ -12,6 +12,7 @@
     }
   ],
   "rewrites": [
+    { "source": "/api/:path*", "destination": "https://prime-hospitality-7xag.onrender.com/api/:path*" },
     { "source": "/sitemap.xml", "destination": "https://prime-hospitality-7xag.onrender.com/api/sitemap.xml" },
     { "source": "/(.*)", "destination": "/index.html" }
   ]

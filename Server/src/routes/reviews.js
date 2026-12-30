@@ -10,7 +10,7 @@ const store = require('../lib/cmsStore');
 const { cairoNow } = require('../services/reviewRequests');
 
 const router = Router();
-router.use(rateLimit({ windowMs: 15 * 60 * 1000, max: 60, standardHeaders: true, legacyHeaders: false }));
+router.use(rateLimit({ windowMs: 15 * 60 * 1000, max: 60, keyGenerator: (req) => require('../lib/clientIp').clientIp(req), standardHeaders: true, legacyHeaders: false }));
 
 const wrap = (fn) => (req, res, next) => fn(req, res, next).catch(next);
 const clean = (s, max) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, max);

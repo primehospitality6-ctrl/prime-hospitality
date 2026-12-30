@@ -9,6 +9,7 @@ router.use(
   rateLimit({
     windowMs: 10 * 60 * 1000,
     max: 300,
+    keyGenerator: (req) => require('../lib/clientIp').clientIp(req),
     standardHeaders: true,
     legacyHeaders: false,
   })

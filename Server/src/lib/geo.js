@@ -65,7 +65,7 @@ async function detectCountry(req) {
   const header = fromHeaders(req);
   if (header) return { country: header, source: 'edge-header' };
 
-  const ip = String(req.ip || req.socket?.remoteAddress || '').replace(/^::ffff:/, '');
+  const ip = String(require('./clientIp').clientIp(req) || '').replace(/^::ffff:/, '');
   if (!isPrivateIp(ip)) {
     const country = await lookup(ip);
     return { country, source: country ? 'ip-lookup' : 'unknown' };

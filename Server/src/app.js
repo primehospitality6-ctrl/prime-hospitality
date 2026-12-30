@@ -94,6 +94,7 @@ function createApp() {
     rateLimit({
       windowMs: 15 * 60 * 1000,
       max: 800,
+      keyGenerator: (req) => require('./lib/clientIp').clientIp(req),
       standardHeaders: true,
       legacyHeaders: false,
     })

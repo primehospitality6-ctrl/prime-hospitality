@@ -6,6 +6,9 @@
 export function apiBase(raw) {
   let base = String(raw || '').trim().replace(/\/+$/, '').replace(/\/api$/i, '');
   if (base && !/^https?:\/\//i.test(base)) base = `${/^(localhost|127\.0\.0\.1)(:|$)/.test(base) ? 'http' : 'https'}://${base}`;
+  // On the live website the data is reached through the website's own address (proxied to the server), so
+  // visitors whose network cannot reach the server host directly still get the site's data.
+  if (/\.onrender\.com$/i.test(base.replace(/^https?:\/\//i, '')) && typeof window !== 'undefined' && /(^|\.)stayatprime\.com$/i.test(window.location.hostname)) return '';
   return base;
 }
 
